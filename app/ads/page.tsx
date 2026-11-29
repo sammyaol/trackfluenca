@@ -248,7 +248,21 @@ export default function AdsPage() {
     if (!ok) { setErr(j.error || 'Fehler'); return }
     setToken(''); await loadBrands()
   }
-    // Browser-Import: JSON aus der oeffentlichen Meta Ad Library (von Claude im Browser ausgelesen).
+    // Medium direkt herunterladen statt in neuem Tab oeffnen. Supabase Storage liefert mit ?download=<name> einen Download-Header,
+  // andere Quellen werden als Blob geladen; klappt beides nicht, oeffnet sich das Medium wie bisher in einem neuen Tab.
+  const downloadMedia = async (a: Ad) => {
+    const url = a.media_url as string
+    const ext = (url.split('?')[0].match(/\.(jpg|jpeg|png|webp|gif|mp4|mov|webm)$/i)?.[1] || (a.media_type === 'video' ? 'mp4' : 'jpg')).toLowerCase()
+    const brand = (brands.find(b => b.id === (a as any).brand_id)?.name || (a as any).page_name || 'ad').replace(/[^\w\u00C0-\u017F-]+/g, '-').replace(/^-+|-+$/g, '')
+    const name = `${brand}-${(a as any).ad_id || 'medium'}.${ext}`
+    const save = (href: string) => { const el = document.createElement('a'); el.href = href; el.download = name; document.body.appendChild(el); el.click(); el.remove() }
+    if (/\.supabase\.co\/storage\//.test(url)) { save(url + (url.includes('?') ? '&' : '?') + 'download=' + encodeURIComponent(name)); return }
+    try {
+      const r = await fetch(url); if (!r.ok) throw new Error(String(r.status))
+      const obj = URL.createObjectURL(await r.blob()); save(obj); setTimeout(() => URL.revokeObjectURL(obj), 10000)
+    } catch { window.open(url, '_blank', 'noopener') }
+  }
+  // Browser-Import: JSON aus der oeffentlichen Meta Ad Library (von Claude im Browser ausgelesen).
   // Format: [{ brand: "Name oder ID", ads: [...], koops: [...] }] – Ads gehen an /api/ads/import, Kooperationen an /api/ads/koops.
   const runImport = async () => {
     setImporting(true); setImportMsg(''); setErr('')
@@ -581,7 +595,7 @@ const addBrand = async () => {
                 {(detail.cta || detail.link_url) && <div><div className="text-ink-4 text-xs mb-1">Call to Action</div><div className="text-ink-2">{detail.cta}{detail.link_url && <> · <a href={detail.link_url} target="_blank" rel="noreferrer" className="text-accent hover:underline break-all">{detail.link_url}</a></>}</div></div>}
                 <div className="flex gap-3 pt-2 flex-wrap">
                   <a href={libUrl(detail.ad_id)} target="_blank" rel="noreferrer" className="press text-xs rounded-full px-3 py-1.5 border border-hairline text-ink-2 hover:text-ink-1">In Meta Ad Library öffnen ↗</a>
-                  {detail.media_url && <a href={detail.media_url} target="_blank" rel="noreferrer" download className="press text-xs rounded-full px-3 py-1.5 border border-hairline text-ink-2 hover:text-ink-1">Medium herunterladen</a>}
+                  {detail.media_url && <button onClick={() => downloadMedia(detail)} className="press text-xs rounded-full px-3 py-1.5 border border-hairline text-ink-2 hover:text-ink-1">Medium herunterladen</button>}
                 </div>
                 <div className="text-ink-4 text-[10px]">Ad-ID {detail.ad_id} · erfasst {dat(detail.first_seen)}</div>
               </div>
