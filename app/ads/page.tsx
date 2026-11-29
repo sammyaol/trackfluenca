@@ -58,6 +58,7 @@ export default function AdsPage() {
   const [syncMsg, setSyncMsg] = useState('')
   const [token, setToken] = useState(''); const [countries, setCountries] = useState('DE')
   const [newBrand, setNewBrand] = useState({ name: '', search_term: '', page_ids: '' })
+  const [importText, setImportText] = useState(''); const [importMsg, setImportMsg] = useState(''); const [importing, setImporting] = useState(false)
   const [confirm, setConfirm] = useState<string | null>(null)
   const [err, setErr] = useState('')
   const [view, setView] = useState<'ads' | 'koops' | 'bw'>(saved.view || 'ads')
@@ -247,7 +248,42 @@ export default function AdsPage() {
     if (!ok) { setErr(j.error || 'Fehler'); return }
     setToken(''); await loadBrands()
   }
-  const addBrand = async () => {
+    // Browser-Import: JSON aus der oeffentlichen Meta Ad Library (von Claude im Browser ausgelesen).
+  // Format: [{ brand: "Name oder ID", ads: [...], koops: [...] }] – Ads gehen an /api/ads/import, Kooperationen an /api/ads/koops.
+  const runImport = async () => {
+    setImporting(true); setImportMsg(''); setErr('')
+    try {
+      const parsed = JSON.parse(importText); const list: any[] = Array.isArray(parsed) ? parsed : [parsed]
+      const out: string[] = []
+      for (const e of list) {
+        const key = String(e.brand || '').trim().toLowerCase()
+        const b = brands.find(x => x.id === e.brand || x.name.toLowerCase() === key)
+        if (!b) { out.push(`${e.brand}: Marke nicht gefunden`); continue }
+        let msg = b.name + ':'
+        const ads: any[] = Array.isArray(e.ads) ? e.ads : []
+        for (let i = 0; i < ads.length; i += 200) {
+          const { ok, j } = await api('/api/ads/import', 'POST', { brand_id: b.id, ads: ads.slice(i, i + 200) })
+          if (!ok) { msg += ` Ads-Fehler (${j.error || 'unbekannt'})`; break }
+          if (i === 0) msg += ` ${j.inserted || 0} neue Ads`; else msg = msg.replace(/(\d+) neue Ads/, (_m, n) => `${Number(n) + (j.inserted || 0)} neue Ads`)
+        }
+        const koops: any[] = Array.isArray(e.koops) ? e.koops : []
+        if (koops.length) {
+          let n = 0
+          for (let i = 0; i < koops.length; i += 300) {
+            const { ok, j } = await api('/api/ads/koops', 'POST', { brand_id: b.id, koops: koops.slice(i, i + 300) })
+            if (!ok) { msg += ` · Koop-Fehler (${j.error || 'unbekannt'})`; break }
+            n += j.inserted || 0
+          }
+          msg += ` · ${n} Kooperationen`
+        }
+        out.push(msg)
+      }
+      setImportMsg(out.join(' | ')); setImportText('')
+      await loadBrands(); loadAds(0, false)
+    } catch (e: any) { setErr('Import fehlgeschlagen: ' + e.message) }
+    setImporting(false)
+  }
+const addBrand = async () => {
     if (!newBrand.name.trim()) return
     const { ok, j } = await api('/api/ads/brands', 'POST', newBrand)
     if (!ok) { setErr(j.error || 'Fehler'); return }
@@ -599,6 +635,15 @@ export default function AdsPage() {
                   <button onClick={addBrand} className="press bg-accent hover:bg-accent-hover text-sm font-semibold rounded-apple-sm px-4 py-2">+ Hinzufügen</button>
                 </div>
                 <p className="text-ink-4 text-[11px]">Tipp: Der Suchbegriff findet alle Ads, in denen der Name vorkommt – auch von Händlern. Mit Page-IDs (aus der URL der Facebook-Seite oder aus einer gefundenen Ad) wird es exakt.</p>
+                <div className="pt-2 space-y-2">
+                  <label className={labelCls}>Browser-Import (aus der Meta Ad Library)</label>
+                  <textarea id="ads-browser-import" value={importText} onChange={e => setImportText(e.target.value)} rows={3} placeholder='[{"brand":"Cainté","ads":[…],"koops":[…]}]' className={inputCls + ' font-mono text-[11px]'} />
+                  <div className="flex items-center gap-3">
+                    <button id="ads-browser-import-run" onClick={runImport} disabled={importing || !importText.trim()} className="press bg-accent hover:bg-accent-hover text-sm font-semibold rounded-apple-sm px-4 py-2 disabled:opacity-50">{importing ? 'Importiert…' : 'Importieren'}</button>
+                    {importMsg && <span id="ads-browser-import-msg" className="text-ink-3 text-[11px]">{importMsg}</span>}
+                  </div>
+                  <p className="text-ink-4 text-[11px]">Für Ads und Kooperationen, die Claude ohne Meta-Token im Browser aus der Werbebibliothek ausgelesen hat. Bestehende Einträge werden aktualisiert, nicht doppelt angelegt.</p>
+                </div>
               </section>
               {err && <div className="text-red-400 text-sm">{err}</div>}
             </div>
