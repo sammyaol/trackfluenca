@@ -1,476 +1,380 @@
 'use client'
-import Link from 'next/link'
 import Sidebar from '../components/Sidebar'
 import LoadingScreen from '../components/LoadingScreen'
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 
 const sb = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
-function Skeleton({ className = '' }: { className?: string }) {
-  return <div className={`bg-white/[0.04] rounded-apple-sm animate-pulse ${className}`} />
+const fmtEUR = (n: number) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n || 0)
+const fmtEUR2 = (n: number) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(n || 0)
+const DAY = 86400000
+
+type Order = { key: string; name: string; date: number; amount: number }
+type CodeRow = {
+  code: string
+  creators: { id: string; name: string; handle: string }[]
+  links: number
+  klicks: number
+  orders: Order[] // nur gueltige (nicht stornierte), dedupliziert
+  cancelled: number
+  shopifyUsage: number | null
+  status: string | null
 }
 
-function ChartCard({ title, subtitle, children, loading, right }: any) {
+const RANGES = [
+  { id: 'all', label: 'Gesamt', days: 0 },
+  { id: '7', label: '7 Tage', days: 7 },
+  { id: '30', label: '30 Tage', days: 30 },
+  { id: '90', label: '90 Tage', days: 90 },
+]
+
+const SORTS = [
+  { id: 'umsatz', label: 'Umsatz' },
+  { id: 'bestellungen', label: 'Bestellungen' },
+  { id: 'aov', label: 'Ø Bestellwert' },
+  { id: 'letzte', label: 'Letzte Bestellung' },
+  { id: 'name', label: 'Name A–Z' },
+]
+
+const FILTERS = [
+  { id: 'alle', label: 'Alle' },
+  { id: 'aktiv', label: 'Läuft (letzte 14 Tage)' },
+  { id: 'schlafend', label: 'Eingeschlafen' },
+  { id: 'leer', label: 'Keine Bestellung' },
+]
+
+const normHandle = (h?: string | null) => {
+  const v = (h || '').trim().replace(/^@/, '')
+  return v ? '@' + v : ''
+}
+
+const ago = (ts: number | null) => {
+  if (!ts) return '—'
+  const d = Math.floor((Date.now() - ts) / DAY)
+  if (d <= 0) return 'heute'
+  if (d === 1) return 'gestern'
+  if (d < 60) return `vor ${d} Tagen`
+  return `vor ${Math.round(d / 30)} Monaten`
+}
+
+const minAgo = (iso: string | null) => {
+  if (!iso) return null
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
+  if (m < 1) return 'gerade eben'
+  if (m < 60) return `vor ${m} Min.`
+  const h = Math.round(m / 60)
+  if (h < 24) return `vor ${h} Std.`
+  return `vor ${Math.round(h / 24)} Tagen`
+}
+
+// Holt alle Zeilen einer Tabelle seitenweise (Supabase liefert pro Abfrage max. 1000)
+async function fetchAll(table: string, columns: string) {
+  const out: any[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from(table).select(columns).order('id', { ascending: true }).range(from, from + 999)
+    if (error || !data) break
+    out.push(...data)
+    if (data.length < 1000) break
+  }
+  return out
+}
+
+function Spark({ orders, weeks = 10 }: { orders: Order[]; weeks?: number }) {
+  const now = Date.now()
+  const buckets = Array.from({ length: weeks }, () => 0)
+  orders.forEach(o => {
+    const w = Math.floor((now - o.date) / (7 * DAY))
+    if (w >= 0 && w < weeks) buckets[weeks - 1 - w] += o.amount
+  })
+  const max = Math.max(...buckets, 1)
   return (
-    <div className="bg-surface-2/70 backdrop-blur-xl rounded-apple-lg border border-hairline p-6 shadow-apple-sm">
-      <div className="flex items-center justify-between mb-5">
-        <div>
-          <h2 className="text-ink-1 font-medium text-sm tracking-tight">{title}</h2>
-          {subtitle && <p className="text-ink-4 text-xs mt-0.5">{subtitle}</p>}
-        </div>
-        {right}
-      </div>
-      {loading ? <Skeleton className="h-32 w-full" /> : children}
+    <div className="flex items-end gap-[3px] h-9" aria-label="Umsatz pro Woche, letzte 10 Wochen">
+      {buckets.map((v, i) => (
+        <div key={i} className="flex-1 rounded-[3px] bg-accent/80" style={{ height: v > 0 ? Math.max(12, (v / max) * 100) + '%' : '4px', opacity: v > 0 ? 1 : 0.18 }} />
+      ))}
     </div>
   )
 }
 
-const shortLinkUrl = (code: string) => `https://link.kolure.de/r/${code}`
-const fmtEUR = (n: number) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(n || 0)
-
 export default function Tracking() {
-  const [links, setLinks] = useState<any[]>([])
-  const [klicksLog, setKlicksLog] = useState<any[]>([])
-  const [campaignStats, setCampaignStats] = useState<any[]>([])
-  const [discountStats, setDiscountStats] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
-  const [copiedId, setCopiedId] = useState<string | null>(null)
-  const [confirmDeleteLinkId, setConfirmDeleteLinkId] = useState<string | null>(null)
-  const [deletingLinkId, setDeletingLinkId] = useState<string | null>(null)
-  const [detailLink, setDetailLink] = useState<any | null>(null)
-  const [detailOrders, setDetailOrders] = useState<any[]>([])
-  const [detailLoading, setDetailLoading] = useState(false)
+  const [rows, setRows] = useState<CodeRow[]>([])
+  const [syncedAt, setSyncedAt] = useState<string | null>(null)
   const [syncing, setSyncing] = useState(false)
   const [syncError, setSyncError] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+  const [range, setRange] = useState('all')
+  const [filter, setFilter] = useState('alle')
+  const [sort, setSort] = useState('umsatz')
+  const [detail, setDetail] = useState<CodeRow | null>(null)
+  const [copied, setCopied] = useState<string | null>(null)
 
-  useEffect(() => {
-    sb.auth.getSession().then(async ({ data }) => {
-      const userId = data.session?.user?.id
-      if (!userId) { setLoading(false); return }
-      const { data: linksData } = await sb.from('outreach_links').select('*, creators(name)').eq('user_id', userId).order('klicks', { ascending: false })
-      setLinks(linksData || [])
-      const { data: klicksData } = await sb.from('outreach_link_klicks').select('created_at, device').order('created_at', { ascending: true })
-      setKlicksLog(klicksData || [])
-      // Creator-Performance (Sessions, Bestellungen, Umsatz) pro Outreach-Link,
-      // siehe app/api/outreach-links/route.ts (utm_campaign) und die
-      // shopify-analytics-sync Edge Function, die diese Tabelle taeglich aus
-      // Triple Whale (Pixel, Triple-Attribution) befuellt. Oeffentlich lesbar,
-      // kein User-Filter noetig.
-      const { data: campaignData } = await sb.from('shopify_campaign_stats').select('*')
-      setCampaignStats(campaignData || [])
-      // Rabattcode-Einloesungen je Code (nicht je Link/Campaign) - siehe
-      // shopify_discount_code_stats, befuellt von derselben Edge Function via
-      // Shopify codeDiscountNodeByCode. Oeffentlich lesbar, kein User-Filter.
-      const { data: discountData } = await sb.from('shopify_discount_code_stats').select('*')
-      setDiscountStats(discountData || [])
-      setLoading(false)
+  const load = useCallback(async () => {
+    const { data: s } = await sb.auth.getSession()
+    const userId = s.session?.user?.id
+    if (!userId) { setLoading(false); return }
+    const [{ data: links }, orderRows, { data: stats }] = await Promise.all([
+      sb.from('outreach_links').select('id, creator_id, rabatt_code, klicks, creators(name, ig, tt)').eq('user_id', userId),
+      fetchAll('shopify_discount_code_orders', 'id, code, order_id, order_name, order_date, amount, cancelled'),
+      sb.from('shopify_discount_code_stats').select('code, usage_count, status, synced_at'),
+    ])
+
+    const map = new Map<string, CodeRow>()
+    ;(links || []).forEach((l: any) => {
+      const code = (l.rabatt_code || '').trim().toLowerCase()
+      if (!code) return
+      let r = map.get(code)
+      if (!r) { r = { code, creators: [], links: 0, klicks: 0, orders: [], cancelled: 0, shopifyUsage: null, status: null }; map.set(code, r) }
+      r.links += 1
+      r.klicks += l.klicks || 0
+      const c = Array.isArray(l.creators) ? l.creators[0] : l.creators
+      if (c && !r.creators.some(x => x.id === l.creator_id)) {
+        r.creators.push({ id: l.creator_id, name: c.name || 'Unbekannt', handle: normHandle(c.ig) || normHandle(c.tt) })
+      }
     })
+
+    // Bestellungen je Code: dedupliziert ueber Bestell-ID, Stornos getrennt
+    const seen = new Set<string>()
+    orderRows.forEach((o: any) => {
+      const code = (o.code || '').trim().toLowerCase()
+      const r = map.get(code)
+      if (!r) return
+      const key = code + '|' + (o.order_id || o.order_name)
+      if (seen.has(key)) return
+      seen.add(key)
+      if (o.cancelled) { r.cancelled += 1; return }
+      r.orders.push({ key, name: o.order_name || '', date: new Date(o.order_date).getTime(), amount: Number(o.amount) || 0 })
+    })
+    map.forEach(r => r.orders.sort((a, b) => b.date - a.date))
+
+    let latest: string | null = null
+    ;(stats || []).forEach((d: any) => {
+      const r = map.get((d.code || '').toLowerCase())
+      if (r) { r.shopifyUsage = d.usage_count ?? null; r.status = d.status ?? null }
+      if (d.synced_at && (!latest || d.synced_at > latest)) latest = d.synced_at
+    })
+
+    setRows(Array.from(map.values()))
+    setSyncedAt(latest)
+    setLoading(false)
   }, [])
 
-  // Laedt nur die Shopify-gespeisten Tabellen neu (nicht die Klick-Logs) -
-  // wird nach einem manuellen Sync-Trigger aufgerufen, damit man das
-  // Ergebnis sofort sieht statt bis zum naechsten stuendlichen Cron-Lauf
-  // warten zu muessen.
-  const refreshShopData = async () => {
-    const { data: sessionData } = await sb.auth.getSession()
-    const userId = sessionData.session?.user?.id
-    if (userId) {
-      const { data: linksData } = await sb.from('outreach_links').select('*, creators(name)').eq('user_id', userId).order('klicks', { ascending: false })
-      if (linksData) setLinks(linksData)
-    }
-    const { data: campaignData } = await sb.from('shopify_campaign_stats').select('*')
-    setCampaignStats(campaignData || [])
-    const { data: discountData } = await sb.from('shopify_discount_code_stats').select('*')
-    setDiscountStats(discountData || [])
-    if (detailLink?.rabatt_code) {
-      const { data } = await sb.from('shopify_discount_code_orders').select('*').eq('code', detailLink.rabatt_code.trim().toLowerCase()).order('order_date', { ascending: false })
-      setDetailOrders(data || [])
-    }
-  }
+  useEffect(() => { load() }, [load])
 
   const syncNow = async () => {
     if (syncing) return
-    setSyncing(true)
-    setSyncError(null)
+    setSyncing(true); setSyncError(null)
     try {
       const { data } = await sb.auth.getSession()
-      const token = data.session?.access_token || ''
-      const res = await fetch('/api/shopify-sync', { method: 'POST', headers: { authorization: 'Bearer ' + token } })
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}))
-        setSyncError(d.error || 'Sync fehlgeschlagen')
-        return
-      }
-      await refreshShopData()
-    } catch {
-      setSyncError('Sync fehlgeschlagen')
-    } finally {
-      setSyncing(false)
-    }
+      const res = await fetch('/api/shopify-sync', { method: 'POST', headers: { authorization: 'Bearer ' + (data.session?.access_token || '') } })
+      if (!res.ok) { const d = await res.json().catch(() => ({})); setSyncError(d.error || 'Sync fehlgeschlagen'); return }
+      await load()
+    } catch { setSyncError('Sync fehlgeschlagen') } finally { setSyncing(false) }
   }
 
-  const campaignMap = useMemo(() => {
-    const map: Record<string, any> = {}
-    campaignStats.forEach(c => { map[c.utm_campaign] = c })
-    return map
-  }, [campaignStats])
+  const rangeDays = RANGES.find(r => r.id === range)!.days
 
-  const statsFor = (l: any) => (l.utm_campaign ? campaignMap[l.utm_campaign] : null) || null
-
-  const discountMap = useMemo(() => {
-    const map: Record<string, any> = {}
-    discountStats.forEach(d => { map[(d.code || '').toLowerCase()] = d })
-    return map
-  }, [discountStats])
-
-  const discountFor = (code: string | null) => (code ? discountMap[code.toLowerCase()] : null) || null
-
-  const stats = useMemo(() => {
-    const totalClicks = links.reduce((s, l) => s + (l.klicks || 0), 0)
-    const totalLinks = links.length
-    const avgClicks = totalLinks > 0 ? Math.round((totalClicks / totalLinks) * 10) / 10 : 0
-    const topLink = links[0]
-    return { totalClicks, totalLinks, avgClicks, topLink }
-  }, [links])
-
-  const shopStats = useMemo(() => {
-    const trackedUtms = new Set(links.map(l => l.utm_campaign).filter(Boolean))
-    const relevant = campaignStats.filter(c => trackedUtms.has(c.utm_campaign))
-    const sessions = relevant.reduce((s, c) => s + (c.sessions || 0), 0)
-    const cart = relevant.reduce((s, c) => s + (c.sessions_with_cart_additions || 0), 0)
-    const checkoutReached = relevant.reduce((s, c) => s + (c.sessions_that_reached_checkout || 0), 0)
-    const checkoutDone = relevant.reduce((s, c) => s + (c.sessions_that_completed_checkout || 0), 0)
-    const orders = relevant.reduce((s, c) => s + (Number(c.orders_last_click) || 0), 0)
-    const sales = relevant.reduce((s, c) => s + (Number(c.sales_last_click) || 0), 0)
-    const trackedCodes = new Set(links.map(l => (l.rabatt_code || '').trim().toLowerCase()).filter(Boolean))
-    const codeRedemptions = discountStats
-      .filter(d => trackedCodes.has((d.code || '').toLowerCase()))
-      .reduce((s, d) => s + (d.usage_count || 0), 0)
-    const syncedAt = relevant.reduce((max: string | null, c: any) => (!max || (c.synced_at && c.synced_at > max)) ? c.synced_at : max, null as string | null)
-    return { sessions, cart, checkoutReached, checkoutDone, orders, sales, codeRedemptions, syncedAt }
-  }, [links, campaignStats, discountStats])
-
-  const topCreators = useMemo(() => {
-    const map: Record<string, { name: string; klicks: number; links: number }> = {}
-    links.forEach(l => {
-      const name = l.creators?.name || 'Unbekannt'
-      if (!map[l.creator_id]) map[l.creator_id] = { name, klicks: 0, links: 0 }
-      map[l.creator_id].klicks += l.klicks || 0
-      map[l.creator_id].links += 1
+  // Kennzahlen je Code im gewaehlten Zeitraum
+  const computed = useMemo(() => {
+    const since = rangeDays ? Date.now() - rangeDays * DAY : 0
+    return rows.map(r => {
+      const inRange = r.orders.filter(o => o.date >= since)
+      const umsatz = inRange.reduce((s, o) => s + o.amount, 0)
+      const last = r.orders[0]?.date ?? null
+      const state: 'aktiv' | 'schlafend' | 'leer' = !last ? 'leer' : (Date.now() - last <= 14 * DAY ? 'aktiv' : 'schlafend')
+      return { r, umsatz, best: inRange.length, aov: inRange.length ? umsatz / inRange.length : 0, last, state, inRange }
     })
-    return Object.values(map).sort((a, b) => b.klicks - a.klicks).slice(0, 5)
-  }, [links])
+  }, [rows, rangeDays])
 
-  const klickVerlauf = useMemo(() => {
-    const days: { date: string; value: number; label: string }[] = []
-    for (let i = 29; i >= 0; i--) {
-      const d = new Date()
-      d.setDate(d.getDate() - i)
-      d.setHours(0, 0, 0, 0)
-      const next = new Date(d)
-      next.setDate(next.getDate() + 1)
-      const count = klicksLog.filter(k => {
-        const kd = new Date(k.created_at)
-        return kd >= d && kd < next
-      }).length
-      days.push({ date: d.toISOString().split('T')[0], value: count, label: d.toLocaleDateString('de-DE', { day: 'numeric', month: 'short' }) })
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase().replace(/^@/, '')
+    let list = computed.filter(c => {
+      if (filter === 'aktiv' && c.state !== 'aktiv') return false
+      if (filter === 'schlafend' && c.state !== 'schlafend') return false
+      if (filter === 'leer' && c.best > 0) return false
+      if (!q) return true
+      return c.r.code.includes(q) || c.r.creators.some(x => x.name.toLowerCase().includes(q) || x.handle.toLowerCase().replace('@', '').includes(q))
+    })
+    const cmp: Record<string, (a: any, b: any) => number> = {
+      umsatz: (a, b) => b.umsatz - a.umsatz || b.best - a.best,
+      bestellungen: (a, b) => b.best - a.best || b.umsatz - a.umsatz,
+      aov: (a, b) => b.aov - a.aov,
+      letzte: (a, b) => (b.last || 0) - (a.last || 0),
+      name: (a, b) => (a.r.creators[0]?.name || a.r.code).localeCompare(b.r.creators[0]?.name || b.r.code, 'de'),
     }
-    return days
-  }, [klicksLog])
+    list = [...list].sort(cmp[sort])
+    return list
+  }, [computed, search, filter, sort])
 
-  const deviceSplit = useMemo(() => {
-    const mobile = klicksLog.filter(k => k.device === 'mobile').length
-    const desktop = klicksLog.filter(k => k.device === 'desktop').length
-    const total = mobile + desktop
-    return { mobile, desktop, total, mobilePct: total > 0 ? Math.round(mobile / total * 100) : 0, desktopPct: total > 0 ? Math.round(desktop / total * 100) : 0 }
-  }, [klicksLog])
+  const totals = useMemo(() => {
+    const umsatz = computed.reduce((s, c) => s + c.umsatz, 0)
+    const best = computed.reduce((s, c) => s + c.best, 0)
+    return { umsatz, best, aov: best ? umsatz / best : 0, mitUmsatz: computed.filter(c => c.best > 0).length, codes: computed.length }
+  }, [computed])
 
-  const timeAgo = (iso: string | null) => {
-    if (!iso) return null
-    const diffMin = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
-    if (diffMin < 1) return 'gerade eben'
-    if (diffMin < 60) return `vor ${diffMin} Min.`
-    const diffH = Math.round(diffMin / 60)
-    if (diffH < 24) return `vor ${diffH} Std.`
-    return `vor ${Math.round(diffH / 24)} Tagen`
-  }
-
-  const copyLink = async (l: any) => {
-    try {
-      await navigator.clipboard.writeText(shortLinkUrl(l.short_code))
-      setCopiedId(l.id)
-      setTimeout(() => setCopiedId(prev => prev === l.id ? null : prev), 1500)
-    } catch {}
-  }
-
-  const openDetail = async (l: any) => {
-    setDetailLink(l)
-    setDetailOrders([])
-    if (!l.rabatt_code) return
-    setDetailLoading(true)
-    try {
-      const { data } = await sb.from('shopify_discount_code_orders').select('*').eq('code', l.rabatt_code.trim().toLowerCase()).order('order_date', { ascending: false })
-      setDetailOrders(data || [])
-    } finally {
-      setDetailLoading(false)
-    }
-  }
-
-  const deleteOutreachLink = async (linkId: string) => {
-    if (confirmDeleteLinkId !== linkId) { setConfirmDeleteLinkId(linkId); return }
-    setDeletingLinkId(linkId)
-    try {
-      const { data } = await sb.auth.getSession()
-      const token = data.session?.access_token || ''
-      const res = await fetch('/api/outreach-links/' + linkId, { method: 'DELETE', headers: { authorization: 'Bearer ' + token } })
-      if (res.ok) {
-        setLinks(prev => prev.filter((x: any) => x.id !== linkId))
-        if (detailLink?.id === linkId) setDetailLink(null)
-      }
-    } finally {
-      setDeletingLinkId(null)
-      setConfirmDeleteLinkId(null)
-    }
+  const copy = async (code: string) => {
+    try { await navigator.clipboard.writeText(code); setCopied(code); setTimeout(() => setCopied(p => (p === code ? null : p)), 1400) } catch {}
   }
 
   if (loading) return <LoadingScreen message="Tracking wird geladen..." />
 
-  const maxKlick = Math.max(...klickVerlauf.map(d => d.value), 1)
+  const stateBadge = (s: string) =>
+    s === 'aktiv' ? <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-500">Läuft</span>
+    : s === 'schlafend' ? <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-950 text-amber-400">Eingeschlafen</span>
+    : <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-surface-3 text-ink-3">Keine Bestellung</span>
 
   return (
-    <div className="flex min-h-screen bg-surface-0">
+    <div className="app-shell flex min-h-screen bg-surface-0">
       <Sidebar />
-      <main className="flex-1 md:ml-60 min-h-screen">
+      <main className="flex-1 md:ml-60 min-h-screen pb-24 md:pb-0">
         <div className="border-b border-hairline-soft px-8 py-5 flex items-center justify-between bg-surface-0/80 backdrop-blur-xl sticky top-0 z-20">
           <div>
             <h1 className="text-ink-1 font-semibold text-lg tracking-tight">Tracking</h1>
-            <p className="text-ink-3 text-xs mt-0.5">Outreach-Link-Performance</p>
+            <p className="text-ink-3 text-xs mt-0.5">Welche Rabattcodes haben funktioniert{syncedAt ? ` · Shopify-Stand ${minAgo(syncedAt)}` : ''}</p>
+          </div>
+          <div className="flex items-center gap-3">
+            {syncError && <span className="text-red-400 text-xs">{syncError}</span>}
+            <button onClick={syncNow} disabled={syncing} className="px-3.5 py-2 rounded-apple-sm text-xs font-medium border border-hairline bg-surface-0 text-ink-2 hover:text-ink-1 hover:border-accent/40 disabled:opacity-60">
+              {syncing ? 'Aktualisiert…' : 'Aktualisieren'}
+            </button>
           </div>
         </div>
 
-        <div className="p-8 space-y-6">
+        <div className="p-8 space-y-6 max-w-[1500px]">
+          {/* Kurzblick */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             {[
-              { label: 'Gesamt-Klicks', bg: '#5ee3a3', value: `${stats.totalClicks}`, sub: `${stats.totalLinks} aktive Links`, icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 9a3 3 0 1 1 6 0c0 2-3 3-3 3"/><path d="M12 17h.01"/><circle cx="12" cy="12" r="10"/></svg> },
-              { label: 'Ø Klicks / Link', bg: '#8fc7ff', value: `${stats.avgClicks}`, sub: 'pro erstelltem Link', icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg> },
-              { label: 'Top Link', bg: '#f2b35a', value: stats.topLink ? `${stats.topLink.klicks || 0}` : '—', sub: stats.topLink ? (stats.topLink.creators?.name || 'Unbekannt') : 'Noch keine Links', icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2l2.4 7.4H22l-6 4.4 2.3 7.2L12 16.6l-6.3 4.4L8 13.8 2 9.4h7.6z"/></svg> },
-              { label: 'Mobile-Anteil', bg: '#c9b8ff', value: `${deviceSplit.mobilePct}%`, sub: `${deviceSplit.total} erfasste Klicks`, icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg> },
-            ].map(m => (
-              <div key={m.label} className="bg-surface-2/70 backdrop-blur-xl rounded-apple-lg p-5 border border-hairline hover:border-white/[0.12] transition-colors duration-200 ease-apple shadow-apple-sm">
-                <div className="flex items-start justify-between mb-4">
-                  <div className="w-9 h-9 rounded-apple-sm flex items-center justify-center shadow-apple-sm" style={{ background: m.bg }}>{m.icon}</div>
-                </div>
-                <div className="text-2xl font-semibold tracking-tight text-ink-1 mb-1">{m.value}</div>
-                <div className="text-ink-3 text-xs font-medium">{m.label}</div>
-                <div className="text-ink-4 text-xs mt-0.5">{m.sub}</div>
+              { l: 'Umsatz mit Codes', v: fmtEUR(totals.umsatz), s: RANGES.find(r => r.id === range)!.label },
+              { l: 'Bestellungen', v: String(totals.best), s: 'ohne Stornos' },
+              { l: 'Ø Bestellwert', v: fmtEUR2(totals.aov), s: 'über alle Codes' },
+              { l: 'Codes mit Bestellung', v: `${totals.mitUmsatz} / ${totals.codes}`, s: 'im Zeitraum' },
+            ].map(k => (
+              <div key={k.l} className="bg-surface-2 border border-hairline rounded-apple-lg px-5 py-4 shadow-apple-sm">
+                <div className="text-ink-3 text-[11px] font-medium uppercase tracking-wide">{k.l}</div>
+                <div className="text-ink-1 text-2xl font-bold mt-1.5">{k.v}</div>
+                <div className="text-ink-4 text-xs mt-0.5">{k.s}</div>
               </div>
             ))}
           </div>
 
-          <div>
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-ink-1 font-medium text-sm tracking-tight">Shop-Performance</h2>
-              <div className="flex items-center gap-3">
-                <p className="text-ink-4 text-xs">Letzte 90 Tage · Triple Whale, via UTM-Link{shopStats.syncedAt ? ` · Stand: ${timeAgo(shopStats.syncedAt)}` : ''}</p>
-                <button onClick={syncNow} disabled={syncing}
-                  className={`text-[11px] font-medium px-2.5 py-1 rounded-apple-sm border transition-colors flex items-center gap-1.5 ${syncing ? 'text-ink-4 border-hairline' : 'text-ink-2 border-hairline hover:bg-white/[0.06]'}`}>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={syncing ? 'animate-spin' : ''}><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-                  {syncing ? 'Aktualisiert...' : 'Aktualisieren'}
-                </button>
-              </div>
+          {/* Suche, Zeitraum, Filter, Sortierung */}
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative flex-1 min-w-[240px] max-w-md">
+              <svg className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-4" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Code, Name oder @Handle suchen…" className="w-full bg-surface-0 border border-hairline rounded-apple-sm pl-10 pr-3 py-2.5 text-sm text-ink-1 placeholder:text-ink-4" />
             </div>
-            {syncError && <p className="text-red-400 text-[11px] mb-2">{syncError}</p>}
-            <div className="grid grid-cols-2 lg:grid-cols-6 gap-4">
-              {[
-                { label: 'Shop-Sessions', bg: '#8fc7ff', value: `${shopStats.sessions}`, sub: 'über getaggte Links', icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg> },
-                { label: 'Warenkorb', bg: '#f2b35a', value: `${shopStats.cart}`, sub: 'Shopify, via UTM-Link', icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg> },
-                { label: 'Checkout', bg: '#ff7a8a', value: `${shopStats.checkoutDone}`, sub: `${shopStats.checkoutReached} erreicht · Shopify`, icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg> },
-                { label: 'Bestellungen', bg: '#5ee3a3', value: `${shopStats.orders}`, sub: 'Triple-Whale-attribuiert', icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5"/></svg> },
-                { label: 'Umsatz', bg: '#c9b8ff', value: fmtEUR(shopStats.sales), sub: 'Triple-Whale-attribuiert', icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg> },
-                { label: 'Code eingelöst', bg: '#4fc3b8', value: `${shopStats.codeRedemptions}x`, sub: 'Shopify, je Rabattcode', icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2.59 12.58V2h10.58l8.42 8.42a2 2 0 0 1 0 2.99Z"/><circle cx="7.5" cy="6.5" r="1.5"/></svg> },
-              ].map(m => (
-                <div key={m.label} className="bg-surface-2/70 backdrop-blur-xl rounded-apple-lg p-5 border border-hairline hover:border-white/[0.12] transition-colors duration-200 ease-apple shadow-apple-sm">
-                  <div className="flex items-start justify-between mb-4">
-                    <div className="w-9 h-9 rounded-apple-sm flex items-center justify-center shadow-apple-sm" style={{ background: m.bg }}>{m.icon}</div>
-                  </div>
-                  <div className="text-2xl font-semibold tracking-tight text-ink-1 mb-1">{m.value}</div>
-                  <div className="text-ink-3 text-xs font-medium">{m.label}</div>
-                  <div className="text-ink-4 text-xs mt-0.5">{m.sub}</div>
-                </div>
+            <div className="flex bg-surface-3 rounded-apple-sm p-1">
+              {RANGES.map(r => (
+                <button key={r.id} onClick={() => setRange(r.id)} className={`px-3 py-1.5 rounded-[9px] text-xs font-medium ${range === r.id ? 'bg-surface-0 text-ink-1 shadow-apple-sm' : 'text-ink-3 hover:text-ink-1'}`}>{r.label}</button>
               ))}
             </div>
+            <select value={sort} onChange={e => setSort(e.target.value)} className="bg-surface-0 border border-hairline rounded-apple-sm px-3 py-2.5 text-sm text-ink-1">
+              {SORTS.map(s => <option key={s.id} value={s.id}>Sortieren: {s.label}</option>)}
+            </select>
+          </div>
+          <div className="flex flex-wrap gap-2 -mt-2">
+            {FILTERS.map(f => {
+              const n = f.id === 'alle' ? computed.length : f.id === 'leer' ? computed.filter(c => c.best === 0).length : computed.filter(c => c.state === f.id).length
+              return (
+                <button key={f.id} onClick={() => setFilter(f.id)} className={`px-3 py-1.5 rounded-full text-xs font-medium border ${filter === f.id ? 'bg-accent text-white border-accent' : 'bg-surface-0 text-ink-2 border-hairline hover:border-accent/40'}`}>
+                  {f.label} <span className={filter === f.id ? 'opacity-80' : 'text-ink-4'}>{n}</span>
+                </button>
+              )
+            })}
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2">
-              <ChartCard title="Klick-Verlauf" subtitle="Letzte 30 Tage" loading={false}>
-                <div className="relative h-40">
-                  <svg viewBox="0 0 600 160" preserveAspectRatio="none" className="w-full h-full">
-                    <defs>
-                      <linearGradient id="gradientKlicks" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#8fc7ff" stopOpacity="0.3"/>
-                        <stop offset="100%" stopColor="#8fc7ff" stopOpacity="0"/>
-                      </linearGradient>
-                    </defs>
-                    {klickVerlauf.map((d, i) => {
-                      if (i >= klickVerlauf.length - 1) return null
-                      const x = (i / (klickVerlauf.length - 1)) * 600
-                      const y = 160 - (d.value / maxKlick) * 140
-                      const nx = ((i + 1) / (klickVerlauf.length - 1)) * 600
-                      const ny = 160 - (klickVerlauf[i + 1].value / maxKlick) * 140
-                      return <line key={i} x1={x} y1={y} x2={nx} y2={ny} stroke="#8fc7ff" strokeWidth="2"/>
-                    })}
-                    <path d={`M 0 160 ${klickVerlauf.map((d, i) => {
-                      const x = (i / (klickVerlauf.length - 1)) * 600
-                      const y = 160 - (d.value / maxKlick) * 140
-                      return `L ${x} ${y}`
-                    }).join(' ')} L 600 160 Z`} fill="url(#gradientKlicks)"/>
-                  </svg>
-                </div>
-                <div className="flex justify-between text-xs text-ink-4 mt-2">
-                  <span>{klickVerlauf[0]?.label}</span>
-                  <span>{klickVerlauf[Math.floor(klickVerlauf.length / 2)]?.label}</span>
-                  <span>{klickVerlauf[klickVerlauf.length - 1]?.label}</span>
-                </div>
-              </ChartCard>
-            </div>
-
-            <ChartCard title="Top Creator" subtitle="Nach Klicks" loading={false}>
-              {topCreators.length > 0 ? (
-                <div className="space-y-3">
-                  {topCreators.map((c, i) => (
-                    <div key={i} className="flex items-center justify-between">
+          {/* Karten */}
+          {visible.length === 0 ? (
+            <div className="bg-surface-2 border border-hairline rounded-apple-lg py-16 text-center text-ink-3 text-sm">Keine Codes gefunden.</div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {visible.map((c, i) => {
+                const who = c.r.creators[0]
+                return (
+                  <div key={c.r.code} onClick={() => setDetail(c.r)} className="cursor-pointer bg-surface-2 border border-hairline rounded-apple-lg p-5 shadow-apple-sm hover:shadow-apple hover:border-accent/40 transition-shadow">
+                    <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="text-ink-2 text-xs font-medium truncate">{c.name}</div>
-                        <div className="text-ink-4 text-[10px]">{c.links} Link{c.links === 1 ? '' : 's'}</div>
+                        <div className="flex items-center gap-2">
+                          {sort === 'umsatz' && c.best > 0 && <span className="text-[11px] font-bold text-accent bg-accent-soft rounded-full px-2 py-0.5">#{i + 1}</span>}
+                          <div className="text-ink-1 font-semibold text-sm truncate">{who ? who.name : 'Ohne Creator'}{c.r.creators.length > 1 ? ` +${c.r.creators.length - 1}` : ''}</div>
+                        </div>
+                        <div className="text-ink-3 text-xs mt-0.5 truncate">{who?.handle || '—'}</div>
                       </div>
-                      <div className="text-ink-1 text-sm font-semibold flex-shrink-0">{c.klicks}</div>
+                      {stateBadge(c.state)}
                     </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="h-32 flex items-center justify-center text-ink-4 text-xs">Noch keine Klicks</div>
-              )}
-            </ChartCard>
-          </div>
 
-          <ChartCard title="Alle Outreach-Links" subtitle={`${links.length} Links · Shop-Performance via UTM`} loading={false}>
-            {links.length === 0 ? (
-              <div className="h-24 flex items-center justify-center text-ink-4 text-xs">Noch keine Outreach-Links erstellt</div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="text-ink-4 text-left border-b border-hairline-soft">
-                      <th className="pb-2 font-medium">Creator</th>
-                      <th className="pb-2 font-medium">Link</th>
-                      <th className="pb-2 font-medium">Ziel</th>
-                      <th className="pb-2 font-medium">Rabattcode</th>
-                      <th className="pb-2 font-medium text-right">Eingelöst</th>
-                      <th className="pb-2 font-medium text-right">Klicks</th>
-                      <th className="pb-2 font-medium text-right">Sessions</th>
-                      <th className="pb-2 font-medium text-right">Orders</th>
-                      <th className="pb-2 font-medium text-right">Umsatz</th>
-                      <th className="pb-2 font-medium">Erstellt</th>
-                      <th className="pb-2 font-medium"></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {links.map(l => {
-                      const s = statsFor(l)
-                      const dc = l.rabatt_code ? discountFor(l.rabatt_code) : null
-                      const orders = dc?.orders_count != null ? Number(dc.orders_count) : (s?.orders_last_click != null ? Number(s.orders_last_click) : null)
-                      const revenue = dc?.revenue != null ? Number(dc.revenue) : (s?.sales_last_click != null ? Number(s.sales_last_click) : null)
-                      const clickable = !!l.rabatt_code
-                      return (
-                        <tr key={l.id} onClick={() => clickable && openDetail(l)} className={`border-b border-hairline-soft/50 hover:bg-white/[0.02] ${clickable ? 'cursor-pointer' : ''}`}>
-                          <td className="py-2.5">
-                            <Link href={`/outreach?creator=${l.creator_id}`} onClick={e => e.stopPropagation()} className="text-ink-1 hover:text-accent transition-colors">{l.creators?.name || 'Unbekannt'}</Link>
-                          </td>
-                          <td className="py-2.5 font-mono text-ink-3">{l.short_code}</td>
-                          <td className="py-2.5 text-ink-3 max-w-[180px] truncate">{l.ziel_url}</td>
-                          <td className="py-2.5 text-ink-3">{l.rabatt_code || '—'}</td>
-                          <td className="py-2.5 text-ink-2 text-right">{dc ? `${dc.usage_count || 0}x` : '—'}</td>
-                          <td className="py-2.5 text-ink-1 font-semibold text-right">{l.klicks || 0}</td>
-                          <td className="py-2.5 text-ink-2 text-right">{s ? s.sessions : '—'}</td>
-                          <td className="py-2.5 text-ink-2 text-right">{orders != null ? orders : '—'}</td>
-                          <td className="py-2.5 text-ink-1 font-semibold text-right">{revenue != null ? fmtEUR(revenue) : '—'}</td>
-                          <td className="py-2.5 text-ink-4">{new Date(l.created_at).toLocaleDateString('de-DE')}</td>
-                          <td className="py-2.5 text-right">
-                            <div className="flex items-center justify-end gap-1.5" onClick={e => e.stopPropagation()}>
-                              <button onClick={() => copyLink(l)} className="text-[11px] px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-ink-2">{copiedId === l.id ? '✓' : 'Kopieren'}</button>
-                              <button onClick={() => deleteOutreachLink(l.id)} disabled={deletingLinkId === l.id}
-                                className={`text-[10px] px-2 py-1 rounded transition-colors ${confirmDeleteLinkId === l.id ? 'bg-red-600 text-white hover:bg-red-500' : 'bg-red-950/30 text-red-400 hover:bg-red-950/50'}`}>
-                                {deletingLinkId === l.id ? '...' : confirmDeleteLinkId === l.id ? 'Sicher?' : 'Löschen'}
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </ChartCard>
+                    <button onClick={e => { e.stopPropagation(); copy(c.r.code) }} className="mt-3 inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-accent bg-accent-soft rounded-[9px] px-2.5 py-1">
+                      {c.r.code}
+                      <span className="text-[10px] font-sans font-medium opacity-70">{copied === c.r.code ? 'kopiert' : 'kopieren'}</span>
+                    </button>
+
+                    <div className="mt-4 flex items-end justify-between gap-4">
+                      <div>
+                        <div className="text-ink-1 text-3xl font-bold leading-none">{fmtEUR(c.umsatz)}</div>
+                        <div className="text-ink-3 text-xs mt-1.5">Umsatz · {RANGES.find(r => r.id === range)!.label}</div>
+                      </div>
+                      <div className="w-28"><Spark orders={c.r.orders} /></div>
+                    </div>
+
+                    <div className="mt-4 pt-3.5 border-t border-hairline grid grid-cols-3 gap-2 text-xs">
+                      <div><div className="text-ink-1 font-semibold text-sm">{c.best}</div><div className="text-ink-4">Bestellungen</div></div>
+                      <div><div className="text-ink-1 font-semibold text-sm">{c.best ? fmtEUR2(c.aov) : '—'}</div><div className="text-ink-4">Ø Warenkorb</div></div>
+                      <div><div className="text-ink-1 font-semibold text-sm">{ago(c.last)}</div><div className="text-ink-4">letzte Bestellung</div></div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+          <p className="text-ink-4 text-xs">Gezählt werden bezahlte, nicht stornierte Bestellungen mit dem Rabattcode (Shopify). Die Zahlen werden dauerhaft gespeichert und gehen nicht verloren, auch wenn Shopify nur die letzten 60 Tage ausliefert.</p>
         </div>
       </main>
 
-      {detailLink && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={() => setDetailLink(null)}>
-          <div className="bg-surface-1 border border-hairline rounded-apple-lg shadow-apple-lg w-full max-w-lg max-h-[80vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-            <div className="p-5 border-b border-hairline-soft flex items-start justify-between sticky top-0 bg-surface-1">
-              <div>
-                <h3 className="text-ink-1 font-semibold text-sm">{detailLink.creators?.name || 'Unbekannt'}</h3>
-                <p className="text-ink-4 text-xs mt-0.5 font-mono">{detailLink.rabatt_code}</p>
+      {/* Detail */}
+      {detail && (() => {
+        const c = computed.find(x => x.r.code === detail.code)!
+        const all = detail.orders
+        const total = all.reduce((s, o) => s + o.amount, 0)
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/30 flex justify-end" onClick={() => setDetail(null)}>
+            <div className="w-full max-w-md bg-surface-0 h-full overflow-y-auto shadow-apple-lg border-l border-hairline" onClick={e => e.stopPropagation()}>
+              <div className="px-6 py-5 border-b border-hairline flex items-start justify-between sticky top-0 bg-surface-0">
+                <div>
+                  <div className="text-ink-1 font-semibold">{detail.creators[0]?.name || 'Ohne Creator'} <span className="text-ink-3 font-normal text-sm">{detail.creators[0]?.handle}</span></div>
+                  <div className="font-mono text-xs font-semibold text-accent mt-1">{detail.code}</div>
+                </div>
+                <button onClick={() => setDetail(null)} className="text-ink-3 hover:text-ink-1 text-xl leading-none px-2">×</button>
               </div>
-              <button onClick={() => setDetailLink(null)} className="text-ink-4 hover:text-ink-1 text-lg leading-none">×</button>
-            </div>
-            <div className="p-5 space-y-4">
-              {(() => {
-                const s = statsFor(detailLink)
-                const dc = detailLink.rabatt_code ? discountFor(detailLink.rabatt_code) : null
-                const orders = dc?.orders_count != null ? Number(dc.orders_count) : (s?.orders_last_click != null ? Number(s.orders_last_click) : 0)
-                const revenue = dc?.revenue != null ? Number(dc.revenue) : (s?.sales_last_click != null ? Number(s.sales_last_click) : 0)
-                return (
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="bg-surface-2 rounded-apple-sm p-3"><div className="text-ink-4 text-[10px] mb-0.5">Klicks</div><div className="text-ink-1 font-semibold text-sm">{detailLink.klicks || 0}</div></div>
-                    <div className="bg-surface-2 rounded-apple-sm p-3"><div className="text-ink-4 text-[10px] mb-0.5">Sessions</div><div className="text-ink-1 font-semibold text-sm">{s ? s.sessions : 0}</div></div>
-                    <div className="bg-surface-2 rounded-apple-sm p-3"><div className="text-ink-4 text-[10px] mb-0.5">Orders</div><div className="text-ink-1 font-semibold text-sm">{orders}</div></div>
-                    <div className="bg-surface-2 rounded-apple-sm p-3"><div className="text-ink-4 text-[10px] mb-0.5">Umsatz</div><div className="text-ink-1 font-semibold text-sm">{fmtEUR(revenue)}</div></div>
-                  </div>
-                )
-              })()}
-              <div>
-                <div className="text-ink-3 text-xs font-medium mb-2">Bestellungen{detailOrders.length > 0 ? ` (${detailOrders.length})` : ''}</div>
-                {detailLoading ? (
-                  <div className="text-ink-4 text-xs py-4 text-center">Lädt...</div>
-                ) : !detailLink.rabatt_code ? (
-                  <div className="text-ink-4 text-xs py-4 text-center">Kein Rabattcode hinterlegt</div>
-                ) : detailOrders.length === 0 ? (
-                  <div className="text-ink-4 text-xs py-4 text-center">Keine Bestellungen gefunden</div>
-                ) : (
-                  <div className="space-y-1.5 max-h-64 overflow-y-auto">
-                    {detailOrders.map((o: any, i: number) => (
-                      <div key={i} className={`flex items-center justify-between text-xs px-2.5 py-1.5 rounded bg-surface-2/60 ${o.cancelled ? 'opacity-50' : ''}`}>
-                        <div className="flex items-center gap-2">
-                          <span className="text-ink-2 font-mono">{o.order_name}</span>
-                          {o.cancelled && <span className="text-[9px] px-1.5 py-0.5 rounded bg-red-950/40 text-red-400">storniert</span>}
+              <div className="p-6 space-y-5">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="bg-surface-2 border border-hairline rounded-apple p-4"><div className="text-ink-1 text-xl font-bold">{fmtEUR(total)}</div><div className="text-ink-3 text-xs">Umsatz gesamt</div></div>
+                  <div className="bg-surface-2 border border-hairline rounded-apple p-4"><div className="text-ink-1 text-xl font-bold">{all.length}</div><div className="text-ink-3 text-xs">Bestellungen gesamt</div></div>
+                  <div className="bg-surface-2 border border-hairline rounded-apple p-4"><div className="text-ink-1 text-xl font-bold">{all.length ? fmtEUR2(total / all.length) : '—'}</div><div className="text-ink-3 text-xs">Ø Warenkorb</div></div>
+                  <div className="bg-surface-2 border border-hairline rounded-apple p-4"><div className="text-ink-1 text-xl font-bold">{detail.klicks}</div><div className="text-ink-3 text-xs">Link-Klicks ({detail.links} Link{detail.links === 1 ? '' : 's'})</div></div>
+                </div>
+                <div className="text-ink-3 text-xs leading-relaxed bg-surface-2 border border-hairline rounded-apple p-3.5">
+                  Shopify zählt für diesen Code {detail.shopifyUsage ?? '—'} Einlösungen insgesamt (inkl. Stornos und Mehrfachverwendungen). Davon sind {detail.cancelled} storniert und {all.length} gültige Bestellungen hier erfasst.
+                </div>
+                <div>
+                  <div className="text-ink-1 text-sm font-semibold mb-2">Bestellungen</div>
+                  {all.length === 0 ? <div className="text-ink-4 text-sm">Noch keine Bestellung.</div> : (
+                    <div className="border border-hairline rounded-apple overflow-hidden">
+                      {all.map(o => (
+                        <div key={o.key} className="flex items-center justify-between px-4 py-2.5 text-sm border-b border-hairline-soft last:border-0">
+                          <div><span className="text-ink-1 font-medium">{o.name}</span> <span className="text-ink-4 text-xs ml-1">{new Date(o.date).toLocaleDateString('de-DE')}</span></div>
+                          <div className="text-ink-1 font-semibold">{fmtEUR2(o.amount)}</div>
                         </div>
-                        <div className="flex items-center gap-3">
-                          <span className="text-ink-4">{o.order_date ? new Date(o.order_date).toLocaleDateString('de-DE') : '—'}</span>
-                          <span className="text-ink-1 font-medium">{fmtEUR(Number(o.amount))}</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                      ))}
+                    </div>
+                  )}
+                </div>
+                {c && <div className="text-ink-4 text-xs">Im gewählten Zeitraum: {c.best} Bestellungen · {fmtEUR2(c.umsatz)}</div>}
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
     </div>
   )
 }

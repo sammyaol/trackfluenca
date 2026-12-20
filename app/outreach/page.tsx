@@ -619,7 +619,7 @@ function OutreachInner() {
   })
 
   return (
-    <div className="h-screen bg-surface-0 text-ink-1 overflow-hidden">
+    <div className="app-shell h-screen bg-surface-0 text-ink-1 overflow-hidden">
       <Sidebar />
       <div className="md:ml-60 h-screen flex overflow-hidden">
 

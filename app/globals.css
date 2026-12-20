@@ -1,78 +1,80 @@
 @import "tailwindcss";
 
 :root {
-  /* Graphit mit leichtem Blaustich statt reinem Schwarz, Champagner-Gold als Akzent (Kolure) */
-  --background: #0c0e13;
-  --foreground: #f5f5f8;
+  /* Hell: weisser Inhalt, Navy-Sidebar, Blau als Akzent (wie das Packstation-Tool) */
+  --background: #ffffff;
+  --foreground: #0f172a;
 
-  --color-surface-0: #0c0e13;
-  --color-surface-1: #11141b;
-  --color-surface-2: #151821;
-  --color-surface-3: #1c2029;
+  --color-surface-0: #ffffff;
+  --color-surface-1: #f8fafd;
+  --color-surface-2: #f5f7fb;
+  --color-surface-3: #eef2f9;
 
-  --color-accent: #e6c27a;
-  --color-accent-hover: #f0d08f;
-  --color-accent-soft: #e6c27a1f;
-  --color-on-accent: #1a1507;
+  --color-accent: #2f5bea;
+  --color-accent-hover: #234bd0;
+  --color-accent-soft: #e8eeff;
+  --color-on-accent: #ffffff;
 
-  --color-ink-1: #f5f5f8;
-  --color-ink-2: #b4b8c4;
-  --color-ink-3: #8b8f9c;
-  --color-ink-4: #5c6070;
+  --color-ink-1: #0f172a;
+  --color-ink-2: #334155;
+  --color-ink-3: #64748b;
+  --color-ink-4: #94a3b8;
 
-  --color-hairline: rgba(255, 255, 255, 0.09);
-  --color-hairline-soft: rgba(255, 255, 255, 0.06);
+  --color-hairline: #e5e9f2;
+  --color-hairline-soft: #eef1f7;
 
-  /* gedaempfte Statusfarben */
-  --color-mint: #5ee3a3;
-  --color-amber: #f2b35a;
-  --color-rose: #ff7a8a;
-  --color-lavender: #c9b8ff;
-  --color-ice: #8fc7ff;
+  --color-mint: #0e9f6e;
+  --color-amber: #b7670a;
+  --color-rose: #e02d3c;
+  --color-lavender: #6d5bd0;
+  --color-ice: #2f7fd0;
 
   --radius-apple-sm: 12px;
-  --radius-apple: 18px;
-  --radius-apple-lg: 26px;
-  --radius-apple-xl: 32px;
+  --radius-apple: 16px;
+  --radius-apple-lg: 20px;
+  --radius-apple-xl: 28px;
 
-  --shadow-apple-sm: 0 1px 2px rgba(0, 0, 0, 0.24), 0 0 0 1px rgba(255, 255, 255, 0.04);
-  --shadow-apple: 0 4px 16px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.04);
-  --shadow-apple-lg: 0 16px 48px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --shadow-apple-sm: 0 1px 2px rgba(15, 23, 42, 0.05), 0 6px 20px rgba(15, 23, 42, 0.06);
+  --shadow-apple: 0 4px 16px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.04);
+  --shadow-apple-lg: 0 16px 48px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(15, 23, 42, 0.05);
+
+  --navy: #0b1530;
+  --navy2: #152a5c;
 
   --ease-apple: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 @theme inline {
   /* Tailwind-Farbnamen auf die gedaempfte Apple-Palette legen: alle text-/bg-/border-Utilities folgen automatisch */
-  --color-red-300: #ffa3ae;
-  --color-red-400: #ff7a8a;
-  --color-red-500: #ff6b7d;
-  --color-red-600: #e2556a;
-  --color-red-800: #6b2a35;
-  --color-red-900: #4a1f27;
-  --color-red-950: #33171d;
-  --color-emerald-400: #5ee3a3;
-  --color-emerald-500: #4fd396;
-  --color-emerald-600: #3fbf85;
-  --color-emerald-800: #1f5a40;
-  --color-emerald-950: #15382b;
-  --color-green-400: #5ee3a3;
-  --color-amber-300: #f7c784;
-  --color-amber-400: #f2b35a;
-  --color-amber-500: #e8a645;
-  --color-amber-800: #6a4a1f;
-  --color-amber-950: #3d2c14;
-  --color-blue-400: #8fc7ff;
-  --color-blue-500: #6fb4ff;
-  --color-blue-700: #3a7fc4;
-  --color-blue-800: #244766;
-  --color-blue-950: #182c3f;
-  --color-sky-400: #8fc7ff;
-  --color-purple-400: #c9b8ff;
-  --color-purple-500: #b9a4ff;
-  --color-purple-800: #4a3f7a;
-  --color-pink-400: #ff9fc0;
-  --color-pink-500: #ff86ad;
+  --color-red-300: #f3a1ab;
+  --color-red-400: #e02d3c;
+  --color-red-500: #d12535;
+  --color-red-600: #b81e2c;
+  --color-red-800: #f3b4bb;
+  --color-red-900: #fbd5d9;
+  --color-red-950: #fde8ea;
+  --color-emerald-400: #0e9f6e;
+  --color-emerald-500: #0b8a5f;
+  --color-emerald-600: #087a53;
+  --color-emerald-800: #b7e4d0;
+  --color-emerald-950: #e3f6ee;
+  --color-green-400: #0e9f6e;
+  --color-amber-300: #c9791a;
+  --color-amber-400: #b7670a;
+  --color-amber-500: #a85d08;
+  --color-amber-800: #f3d9a4;
+  --color-amber-950: #fff3dc;
+  --color-blue-400: #2f5bea;
+  --color-blue-500: #2f5bea;
+  --color-blue-700: #234bd0;
+  --color-blue-800: #c7d6fb;
+  --color-blue-950: #e8eeff;
+  --color-sky-400: #2f7fd0;
+  --color-purple-400: #6d5bd0;
+  --color-purple-500: #5b4bc0;
+  --color-purple-800: #ddd6fb;
+  --color-pink-400: #d6336c;
+  --color-pink-500: #c2255c;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
 
@@ -110,8 +112,7 @@
 
   --ease-apple: var(--ease-apple);
 
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
-    var(--font-geist-sans), Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-geist-sans), "Plus Jakarta Sans", Inter, system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, "SF Mono", var(--font-geist-mono), monospace;
 }
 
@@ -121,7 +122,7 @@
 }
 
 html {
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 body {
@@ -139,19 +140,20 @@ body {
 /* Auf gold gefuellten Flaechen muss der Text dunkel sein, egal was die Utility-Klasse sagt */
 .bg-accent, .bg-accent.text-white, .hover\:bg-accent-hover:hover { color: var(--color-on-accent) !important; }
 .bg-accent svg, .bg-accent.text-white svg { stroke: var(--color-on-accent); }
+.bg-accent-hover, .hover\:bg-accent-hover:hover { background-color: var(--color-accent-hover); }
 
 /* Liquid-Glass-Leisten */
 .glass-bar {
-  background: rgba(36, 40, 52, 0.5);
+  background: rgba(255, 255, 255, 0.8);
   backdrop-filter: blur(22px) saturate(160%);
   -webkit-backdrop-filter: blur(22px) saturate(160%);
-  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.22), inset 0 -0.5px 0 rgba(0, 0, 0, 0.5), 0 10px 30px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.14), 0 0 0 1px rgba(15, 23, 42, 0.05);
 }
 .glass-top {
-  background: rgba(12, 14, 19, 0.62);
+  background: rgba(255, 255, 255, 0.85);
   backdrop-filter: blur(20px) saturate(160%);
   -webkit-backdrop-filter: blur(20px) saturate(160%);
-  box-shadow: inset 0 -0.5px 0 rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0.5px 0 rgba(15, 23, 42, 0.08);
 }
 .press { transition: transform 120ms cubic-bezier(0.2, 0.9, 0.25, 1.1), background-color 150ms, color 150ms; }
 .press:active { transform: scale(0.95); }
@@ -159,18 +161,18 @@ body {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+  scrollbar-color: rgba(15, 23, 42, 0.18) transparent;
 }
 *::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 *::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(15, 23, 42, 0.18);
   border-radius: 999px;
 }
 *::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(15, 23, 42, 0.3);
 }
 
 a, button {
@@ -182,10 +184,18 @@ a, button {
 
 /* Sidebar als Glas-Material, Inhalt faehrt darunter durch */
 .sidebar-glass {
-  background: rgba(12, 14, 19, 0.72);
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  box-shadow: inset -0.5px 0 0 rgba(255, 255, 255, 0.07);
+  --color-ink-1: #ffffff;
+  --color-ink-2: #dbe4ff;
+  --color-ink-3: #aebbe0;
+  --color-ink-4: #8ea0c9;
+  --color-hairline: rgba(255, 255, 255, 0.12);
+  --color-hairline-soft: rgba(255, 255, 255, 0.08);
+  --color-surface-3: #152a5c;
+  --color-accent: #8fb0ff;
+  --color-red-400: #ff8f9b;
+  color: #dbe4ff;
+  background: linear-gradient(180deg, #1c3a86 0%, #152a5c 38%, #0b1530 100%);
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.2);
 }
 /* Navigationspunkte: Icon hebt sich beim Hover wie ein App-Icon, Zeile bekommt weiche Flaeche */
 .nav-item { transition: background-color 180ms var(--ease-apple), color 180ms var(--ease-apple), transform 120ms var(--ease-apple); }
@@ -208,8 +218,8 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, te
 }
 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus-visible, select:focus-visible, textarea:focus-visible {
   outline: none;
-  border-color: rgba(230, 194, 122, 0.55) !important;
-  box-shadow: 0 0 0 3px rgba(230, 194, 122, 0.18);
+  border-color: rgba(47, 91, 234, 0.6) !important;
+  box-shadow: 0 0 0 3px rgba(47, 91, 234, 0.15);
 }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent); }
 
@@ -221,19 +231,18 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent);
 
 /* Tabellen und Listen: Zeile hebt sich beim Hover sanft */
 tbody tr { transition: background-color 140ms var(--ease-apple); }
-tbody tr:hover { background: rgba(255, 255, 255, 0.035); }
+tbody tr:hover { background: rgba(15, 23, 42, 0.03); }
 
 /* Karten: feiner Rand, beim Hover minimal heller (nur interaktive Karten) */
 .bg-surface-2 { transition: border-color 160ms var(--ease-apple), background-color 160ms var(--ease-apple); }
-.bg-surface-2.cursor-pointer:hover, [onclick].bg-surface-2:hover { border-color: rgba(255, 255, 255, 0.12); }
+.bg-surface-2.cursor-pointer:hover, [onclick].bg-surface-2:hover { border-color: rgba(47, 91, 234, 0.35); }
 
 /* Sticky Kopfzeilen bekommen das Glas-Material statt einer harten Linie */
 .sticky.top-0.backdrop-blur-xl, .sticky.top-0.backdrop-blur {
-  background: rgba(12, 14, 19, 0.62) !important;
+  background: rgba(255, 255, 255, 0.85) !important;
   backdrop-filter: blur(20px) saturate(160%);
   -webkit-backdrop-filter: blur(20px) saturate(160%);
-  border-bottom-color: transparent !important;
-  box-shadow: inset 0 -0.5px 0 rgba(255, 255, 255, 0.07);
+  border-bottom-color: var(--color-hairline) !important;
 }
 
 /* Typografie: Ueberschriften enger, Zahlen tabellarisch */
@@ -241,8 +250,44 @@ h1, h2, .tracking-tight { letter-spacing: -0.02em; }
 .tabular-nums, td, .text-2xl, .text-xl { font-variant-numeric: tabular-nums; }
 
 /* Statusbadges leicht abgerundeter, Chips mit Innenkante */
-.rounded-full.border { box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.06); }
+
 
 @media (prefers-reduced-motion: reduce) {
   .nav-icon, .nav-item, button, .fixed.inset-0, .fixed.inset-0 > div { animation: none !important; transition: none !important; transform: none !important; }
 }
+
+/* ---------- Heller Modus: Weiss-Transparenz der alten Dunkel-Optik -> Navy-Transparenz (nicht in der Sidebar) ---------- */
+.app-shell .bg-white\/5:not(aside *) { background-color: rgba(15, 23, 42, 0.045); }
+.app-shell .bg-white\/10:not(aside *) { background-color: rgba(15, 23, 42, 0.09); }
+.app-shell .bg-white\/15:not(aside *) { background-color: rgba(15, 23, 42, 0.135); }
+.app-shell .bg-white\/20:not(aside *) { background-color: rgba(15, 23, 42, 0.18); }
+.app-shell .bg-white\/\[0\.01\]:not(aside *) { background-color: rgba(15, 23, 42, 0.009); }
+.app-shell .bg-white\/\[0\.025\]:not(aside *) { background-color: rgba(15, 23, 42, 0.023); }
+.app-shell .bg-white\/\[0\.02\]:not(aside *) { background-color: rgba(15, 23, 42, 0.018); }
+.app-shell .bg-white\/\[0\.04\]:not(aside *) { background-color: rgba(15, 23, 42, 0.036); }
+.app-shell .bg-white\/\[0\.05\]:not(aside *) { background-color: rgba(15, 23, 42, 0.045); }
+.app-shell .bg-white\/\[0\.06\]:not(aside *) { background-color: rgba(15, 23, 42, 0.054); }
+.app-shell .bg-white\/\[0\.08\]:not(aside *) { background-color: rgba(15, 23, 42, 0.072); }
+.app-shell .border-white\/10:not(aside *) { border-color: rgba(15, 23, 42, 0.09); }
+.app-shell .border-white\/20:not(aside *) { border-color: rgba(15, 23, 42, 0.18); }
+.app-shell .border-white\/30:not(aside *) { border-color: rgba(15, 23, 42, 0.27); }
+.app-shell .border-white\/\[0\.05\]:not(aside *) { border-color: rgba(15, 23, 42, 0.045); }
+.app-shell .border-white\/\[0\.08\]:not(aside *) { border-color: rgba(15, 23, 42, 0.072); }
+.app-shell .border-white\/\[0\.1\]:not(aside *) { border-color: rgba(15, 23, 42, 0.09); }
+.app-shell .border-white\/\[0\.12\]:not(aside *) { border-color: rgba(15, 23, 42, 0.108); }
+.app-shell .hover\:bg-white\/10:hover:not(aside *) { background-color: rgba(15, 23, 42, 0.09); }
+.app-shell .hover\:bg-white\/20:hover:not(aside *) { background-color: rgba(15, 23, 42, 0.18); }
+.app-shell .hover\:bg-white\/25:hover:not(aside *) { background-color: rgba(15, 23, 42, 0.225); }
+.app-shell .hover\:bg-white\/30:hover:not(aside *) { background-color: rgba(15, 23, 42, 0.27); }
+.app-shell .hover\:bg-white\/\[0\.02\]:hover:not(aside *) { background-color: rgba(15, 23, 42, 0.018); }
+.app-shell .hover\:bg-white\/\[0\.035\]:hover:not(aside *) { background-color: rgba(15, 23, 42, 0.032); }
+.app-shell .hover\:bg-white\/\[0\.03\]:hover:not(aside *) { background-color: rgba(15, 23, 42, 0.027); }
+.app-shell .hover\:bg-white\/\[0\.04\]:hover:not(aside *) { background-color: rgba(15, 23, 42, 0.036); }
+.app-shell .hover\:bg-white\/\[0\.05\]:hover:not(aside *) { background-color: rgba(15, 23, 42, 0.045); }
+.app-shell .hover\:bg-white\/\[0\.06\]:hover:not(aside *) { background-color: rgba(15, 23, 42, 0.054); }
+.app-shell .hover\:bg-white\/\[0\.08\]:hover:not(aside *) { background-color: rgba(15, 23, 42, 0.072); }
+.app-shell .hover\:border-white\/20:hover:not(aside *) { border-color: rgba(15, 23, 42, 0.18); }
+.app-shell .hover\:border-white\/\[0\.12\]:hover:not(aside *) { border-color: rgba(15, 23, 42, 0.108); }
+.app-shell .hover\:text-white:hover:not(aside *) { color: var(--color-ink-1); }
+.app-shell .divide-white\/\[0\.05\] > :not([hidden]) ~ :not([hidden]) { border-color: var(--color-hairline); }
+.app-shell { background: var(--color-surface-0); }

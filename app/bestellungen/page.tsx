@@ -176,7 +176,7 @@ export default function Bestellungen() {
   }
 
   return (
-    <div className="flex min-h-screen bg-surface-0">
+    <div className="app-shell flex min-h-screen bg-surface-0">
       <Sidebar />
       <main className="flex-1 md:ml-60 p-6 pb-20">
         <div className="flex items-center justify-between mb-6">
