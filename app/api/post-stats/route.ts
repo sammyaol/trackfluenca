@@ -20,11 +20,21 @@ function igShortcode(link: string): string | null {
   return null
 }
 
+// Kurzlinks (vm.tiktok.com, vt.tiktok.com, tiktok.com/t/, instagram.com/share/) in den echten Link aufloesen
+async function resolveShort(link: string): Promise<string> {
+  if (!/^https?:\/\/(vm\.|vt\.)tiktok\.com\/|tiktok\.com\/t\/|instagram\.com\/share\//i.test(link)) return link
+  try {
+    const r = await fetch(link, { redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36' } })
+    return r.url || link
+  } catch { return link }
+}
+
 export async function GET(req: NextRequest) {
   const token = req.headers.get('authorization')?.replace('Bearer ', '')
   if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const { searchParams } = new URL(req.url)
-  const link = (searchParams.get('link') || '').trim()
+  let link = (searchParams.get('link') || '').trim()
+  if (link) link = await resolveShort(link)
   if (!link) return NextResponse.json({ error: 'kein Link' }, { status: 400 })
 
   const isIG = /instagram\.com/i.test(link)
