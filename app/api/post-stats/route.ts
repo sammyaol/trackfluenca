@@ -74,11 +74,17 @@ export async function GET(req: NextRequest) {
     const id = ttVideoId(link)
     if (!id) return NextResponse.json({ error: 'Video-ID nicht erkannt. Format: tiktok.com/@user/video/123...' }, { status: 400 })
     try {
-      const r = await fetch(`https://${TT_HOST}/api/post/detail?videoId=${encodeURIComponent(id)}`, { headers: TT_H })
-      if (!r.ok) return NextResponse.json({ error: `TikTok API Fehler ${r.status}` }, { status: 502 })
-      const j = await r.json()
+      // Die TikTok-API liefert manchmal eine leere Antwort: bis zu 4 Versuche
+      let j: any = null, status = 0
+      for (let i = 0; i < 4 && !j?.itemInfo?.itemStruct; i++) {
+        if (i) await new Promise(res => setTimeout(res, 1200))
+        const r = await fetch(`https://${TT_HOST}/api/post/detail?videoId=${encodeURIComponent(id)}`, { headers: TT_H })
+        status = r.status
+        const txt = await r.text()
+        try { j = txt ? JSON.parse(txt) : null } catch { j = null }
+      }
       const item = j?.itemInfo?.itemStruct
-      if (!item) return NextResponse.json({ error: 'Keine Daten zum Video gefunden' }, { status: 404 })
+      if (!item) return NextResponse.json({ error: status && status !== 200 ? `TikTok API Fehler ${status}` : 'TikTok liefert zu diesem Video gerade keine Daten (leere Antwort). Bitte gleich nochmal versuchen.' }, { status: 502 })
       const s = item.stats || {}
       const ts = Number(item.createTime || 0)
       const datum = ts > 0 ? new Date(ts * 1000).toISOString().slice(0, 10) : ''
