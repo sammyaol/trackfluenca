@@ -1,15 +1,21 @@
 'use client'
 import Link from 'next/link'
 
-// Umschalter zwischen Rabattcodes und Tracking-Links (zwei getrennte Seiten)
-export default function TrackingSwitch({ active }: { active: 'codes' | 'links' }) {
+type Tab = 'codes' | 'links' | 'organisch'
+
+// Umschalter zwischen den Tracking-Ansichten (jeweils eigene Seite)
+export default function TrackingSwitch({ active }: { active: Tab }) {
   const base = 'px-3.5 py-1.5 rounded-[9px] text-xs font-medium'
   const on = 'bg-surface-0 text-ink-1 shadow-apple-sm'
   const off = 'text-ink-3 hover:text-ink-1'
+  const tabs: { id: Tab; href: string; label: string }[] = [
+    { id: 'codes', href: '/tracking', label: 'Rabattcodes' },
+    { id: 'links', href: '/tracking-links', label: 'Tracking-Links' },
+    { id: 'organisch', href: '/tracking-organisch', label: 'Ohne Code' },
+  ]
   return (
     <div className="flex bg-surface-3 rounded-apple-sm p-1">
-      <Link href="/tracking" className={`${base} ${active === 'codes' ? on : off}`}>Rabattcodes</Link>
-      <Link href="/tracking-links" className={`${base} ${active === 'links' ? on : off}`}>Tracking-Links</Link>
+      {tabs.map(t => <Link key={t.id} href={t.href} className={`${base} ${active === t.id ? on : off}`}>{t.label}</Link>)}
     </div>
   )
 }
