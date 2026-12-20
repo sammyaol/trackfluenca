@@ -109,6 +109,16 @@ export async function PATCH(req: NextRequest) {
   const patch: any = {}
   if (typeof b.code_genannt === 'boolean') patch.code_genannt = b.code_genannt
   if (b.creator_id) patch.creator_id = b.creator_id
+  if (typeof b.cover_data === 'string' && b.cover_data.startsWith('data:image/')) {
+    // Selbst hochgeladenes Titelbild (vom Browser schon verkleinert)
+    const buf = Buffer.from(b.cover_data.split(',')[1] || '', 'base64')
+    if (buf.length > 0 && buf.length < 1_500_000) {
+      const path = `video-covers/${v.id}.jpg`
+      const { error: upErr } = await supabase.storage.from('avatars').upload(path, buf, { contentType: 'image/jpeg', upsert: true })
+      if (upErr) return NextResponse.json({ error: upErr.message }, { status: 500 })
+      patch.cover_url = supabase.storage.from('avatars').getPublicUrl(path).data.publicUrl + '?v=' + Date.now()
+    }
+  }
   if (b.refresh) {
     try {
       const st = await fetchStats(req, token, v.url)

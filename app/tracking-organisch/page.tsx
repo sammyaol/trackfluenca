@@ -18,6 +18,18 @@ const nf = (n: number) => new Intl.NumberFormat('de-DE').format(n || 0)
 const short = (n: number) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' Mio.' : n >= 1e4 ? Math.round(n / 1000) + ' Tsd.' : n >= 1e3 ? (n / 1000).toFixed(1).replace('.', ',') + ' Tsd.' : String(n))
 const handle = (c?: Creator) => { const v = ((c?.ig || c?.tt || '') as string).trim().replace(/^@\s*/, ''); return v ? '@' + v : '' }
 
+// Bild im Browser auf max. 540 px Breite verkleinern (spart Speicher) und mittig auf 9:16 zuschneiden
+async function shrink(file: File): Promise<string> {
+  const bmp = await createImageBitmap(file)
+  const ratio = 9 / 16
+  let sw = bmp.width, sh = bmp.height, sx = 0, sy = 0
+  if (sw / sh > ratio) { sw = Math.round(sh * ratio); sx = Math.round((bmp.width - sw) / 2) } else { sh = Math.round(sw / ratio); sy = Math.round((bmp.height - sh) / 2) }
+  const w = Math.min(540, sw), h = Math.round(w / ratio)
+  const c = document.createElement('canvas'); c.width = w; c.height = h
+  c.getContext('2d')!.drawImage(bmp, sx, sy, sw, sh, 0, 0, w, h)
+  return c.toDataURL('image/jpeg', 0.82)
+}
+
 export default function Organisch() {
   const [loading, setLoading] = useState(true)
   const [videos, setVideos] = useState<Video[]>([])
@@ -163,6 +175,9 @@ export default function Organisch() {
                           <span>{v.post_datum ? new Date(v.post_datum).toLocaleDateString('de-DE') : '—'}</span>
                           <span className="flex gap-2 opacity-0 group-hover:opacity-100">
                             <button disabled={busy === v.id} onClick={() => patch(v.id, { refresh: true })} className="text-accent">{busy === v.id ? '…' : 'neu laden'}</button>
+                            <label className="text-accent cursor-pointer">Bild
+                              <input type="file" accept="image/*" data-cover-upload={v.id} className="hidden" onChange={async e => { const f = e.target.files?.[0]; if (f) patch(v.id, { cover_data: await shrink(f) }); e.target.value = '' }} />
+                            </label>
                             <button onClick={() => remove(v.id)} className="text-red-500">entfernen</button>
                           </span>
                         </div>
