@@ -51,7 +51,8 @@ export async function GET(req: NextRequest) {
         shares: Number(it.reshare_count || 0),
         caption: it.caption?.text || '',
         post_datum: datum,
-        author: it.user?.username || ''
+        author: it.user?.username || '',
+        cover: it.image_versions2?.candidates?.[0]?.url || it.thumbnail_url || it.display_url || ''
       })
     } catch (e: any) {
       return NextResponse.json({ error: e.message }, { status: 500 })
@@ -79,7 +80,8 @@ export async function GET(req: NextRequest) {
         shares: Number(s.shareCount || 0),
         caption: item.desc || '',
         post_datum: datum,
-        author: item.author?.uniqueId || ''
+        author: item.author?.uniqueId || '',
+        cover: item.video?.originCover || item.video?.cover || item.video?.dynamicCover || ''
       })
     } catch (e: any) {
       return NextResponse.json({ error: e.message }, { status: 500 })
