@@ -1,6 +1,7 @@
 'use client'
 import Sidebar from '../components/Sidebar'
 import LoadingScreen from '../components/LoadingScreen'
+import TrackingSwitch from '../components/TrackingSwitch'
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 
@@ -234,6 +235,7 @@ export default function Tracking() {
             <p className="text-ink-3 text-xs mt-0.5">Welche Rabattcodes haben funktioniert{syncedAt ? ` · Shopify-Stand ${minAgo(syncedAt)}` : ''}</p>
           </div>
           <div className="flex items-center gap-3">
+            <TrackingSwitch active="codes" />
             {syncError && <span className="text-red-400 text-xs">{syncError}</span>}
             <button onClick={syncNow} disabled={syncing} className="px-3.5 py-2 rounded-apple-sm text-xs font-medium border border-hairline bg-surface-0 text-ink-2 hover:text-ink-1 hover:border-accent/40 disabled:opacity-60">
               {syncing ? 'Aktualisiert…' : 'Aktualisieren'}
