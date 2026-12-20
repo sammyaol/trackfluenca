@@ -169,7 +169,7 @@ export default function Produkte() {
   const btnDel = (a: boolean) => `text-[11px] px-2 py-1 rounded whitespace-nowrap ${a ? 'bg-red-600 text-white' : 'bg-red-950/30 text-red-400 hover:bg-red-950/50'}`
 
   return (
-    <div className="flex min-h-screen bg-surface-0">
+    <div className="app-shell flex min-h-screen bg-surface-0">
       <Sidebar />
       <main className="flex-1 md:ml-60 min-h-screen min-w-0">
         <div className="glass-top px-8 py-5 flex items-center justify-between sticky top-0 z-20">

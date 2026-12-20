@@ -684,7 +684,7 @@ export default function CreatorPage() {
   const labelCls = "text-ink-3 text-xs mb-1.5 block font-medium"
 
   return (
-    <div className="flex min-h-screen bg-surface-0">
+    <div className="app-shell flex min-h-screen bg-surface-0">
       <Sidebar />
       <main className="flex-1 md:ml-60 min-h-screen min-w-0">
         <div className="border-b border-hairline-soft px-6 py-4 flex items-center justify-between bg-surface-0/80 backdrop-blur sticky top-0 z-20">

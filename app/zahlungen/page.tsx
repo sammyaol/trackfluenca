@@ -104,7 +104,7 @@ export default function Zahlungen() {
   }
 
   return (
-    <div className="flex min-h-screen bg-surface-0">
+    <div className="app-shell flex min-h-screen bg-surface-0">
       <Sidebar />
       <main className="flex-1 md:ml-60 min-h-screen">
         <div className="border-b border-hairline-soft px-8 py-5 flex items-center justify-between bg-surface-0/80 backdrop-blur-xl sticky top-0 z-20">
