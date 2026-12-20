@@ -83,7 +83,28 @@ export async function GET(req: NextRequest) {
         const txt = await r.text()
         try { j = txt ? JSON.parse(txt) : null } catch { j = null }
       }
-      const item = j?.itemInfo?.itemStruct
+      let item = j?.itemInfo?.itemStruct
+      // Ausweichweg: Video in den letzten Posts des Accounts suchen (Handle steht im Link)
+      if (!item) {
+        const h = link.match(/tiktok\.com\/@([^/?#]+)/i)?.[1]
+        if (h) {
+          try {
+            const ir = await fetch(`https://${TT_HOST}/api/user/info?uniqueId=${encodeURIComponent(h)}`, { headers: TT_H })
+            const ij: any = JSON.parse((await ir.text()) || 'null')
+            const secUid = ij?.userInfo?.user?.secUid
+            let cursor = '0'
+            for (let page = 0; secUid && !item && page < 4; page++) {
+              const pr = await fetch(`https://${TT_HOST}/api/user/posts?secUid=${encodeURIComponent(secUid)}&count=35&cursor=${cursor}`, { headers: TT_H })
+              const pj: any = JSON.parse((await pr.text()) || 'null')
+              const list = pj?.data?.itemList || pj?.itemList || []
+              item = list.find((v: any) => String(v.id) === id)
+              const hasMore = pj?.data?.hasMore ?? pj?.hasMore
+              cursor = String(pj?.data?.cursor ?? pj?.cursor ?? '')
+              if (!list.length || !hasMore || !cursor) break
+            }
+          } catch {}
+        }
+      }
       if (!item) return NextResponse.json({ error: status && status !== 200 ? `TikTok API Fehler ${status}` : 'TikTok liefert zu diesem Video gerade keine Daten (leere Antwort). Bitte gleich nochmal versuchen.' }, { status: 502 })
       const s = item.stats || {}
       const ts = Number(item.createTime || 0)
