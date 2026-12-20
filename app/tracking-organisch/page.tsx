@@ -27,6 +27,9 @@ export default function Organisch() {
   const [creatorId, setCreatorId] = useState('')
   const [adding, setAdding] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [manual, setManual] = useState(false)
+  const [mv, setMv] = useState('')
+  const [ml, setMl] = useState('')
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
 
@@ -54,12 +57,13 @@ export default function Organisch() {
     const urls = link.split(/\s+/).map(x => x.trim()).filter(Boolean)
     const errors: string[] = []
     for (const url of urls) {
-      const r = await fetch('/api/creator-videos', { method: 'POST', headers: h, body: JSON.stringify({ url, creator_id: creatorId || undefined }) })
+      const manualBody = manual && mv.trim() !== '' && ml.trim() !== '' ? { views: Number(mv.replace(/\./g, '')), likes: Number(ml.replace(/\./g, '')) } : undefined
+      const r = await fetch('/api/creator-videos', { method: 'POST', headers: h, body: JSON.stringify({ url, creator_id: creatorId || undefined, manual: manualBody }) })
       const j = await r.json().catch(() => ({}))
-      if (!r.ok) errors.push(j.error || 'Fehler')
+      if (!r.ok) { errors.push(j.error || 'Fehler'); if (j.manual_possible) setManual(true) }
       else setVideos(p => [j, ...p])
     }
-    if (errors.length) setErr(errors.join(' · ')); else { setLink(''); }
+    if (errors.length) setErr(errors.join(' · ')); else { setLink(''); setMv(''); setMl(''); setManual(false) }
     setAdding(false)
   }
 
@@ -115,6 +119,13 @@ export default function Organisch() {
               <button onClick={add} disabled={adding || !link.trim()} className="px-4 py-2.5 rounded-apple-sm text-sm font-medium bg-accent text-white disabled:opacity-50">{adding ? 'Lädt…' : 'Hinzufügen'}</button>
             </div>
             {err && <div className="text-red-500 text-xs mt-2.5">{err}</div>}
+            {manual && (
+              <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-ink-3">
+                <span>Zahlen von Hand eintragen (aus der App abschreiben), dann „Hinzufügen":</span>
+                <input value={mv} onChange={e => setMv(e.target.value)} inputMode="numeric" placeholder="Aufrufe" className="w-32 bg-surface-0 border border-hairline rounded-apple-sm px-3 py-2 text-sm text-ink-1" />
+                <input value={ml} onChange={e => setMl(e.target.value)} inputMode="numeric" placeholder="Likes" className="w-32 bg-surface-0 border border-hairline rounded-apple-sm px-3 py-2 text-sm text-ink-1" />
+              </div>
+            )}
             <div className="text-ink-4 text-xs mt-2.5">Das Tool holt Aufrufe, Likes und das Titelbild und ordnet das Video dem Creator zu (über den Handle, sonst oben auswählen).</div>
           </div>
 

@@ -21,6 +21,20 @@ async function fetchStats(req: NextRequest, token: string, link: string) {
   return j
 }
 
+async function resolveUrl(link: string): Promise<string> {
+  if (!/(vm\.|vt\.)tiktok\.com\/|tiktok\.com\/t\//i.test(link)) return link
+  try { return (await fetch(link, { redirect: 'follow', headers: { 'User-Agent': UA } })).url || link } catch { return link }
+}
+// Ohne Zahlen: Titelbild, Handle und Text ueber TikToks oeffentliche oEmbed-Schnittstelle
+async function oembed(link: string): Promise<{ cover: string; author: string; caption: string }> {
+  try {
+    const r = await fetch('https://www.tiktok.com/oembed?url=' + encodeURIComponent(link))
+    const j: any = await r.json()
+    const author = String(j.author_unique_id || '') || (String(j.author_url || '').match(/@([^/?#]+)/)?.[1] || '')
+    return { cover: j.thumbnail_url || '', author, caption: j.title || '' }
+  } catch { return { cover: '', author: '', caption: '' } }
+}
+
 // Cover dauerhaft speichern (CDN-Links laufen nach einigen Tagen ab)
 async function storeCover(id: string, url: string): Promise<string | null> {
   if (!url) return null
@@ -54,7 +68,16 @@ export async function POST(req: NextRequest) {
   if (dup) return NextResponse.json({ error: 'Dieses Video ist schon eingetragen.' }, { status: 409 })
 
   let st: any
-  try { st = await fetchStats(req, token, url) } catch (e: any) { return NextResponse.json({ error: e.message }, { status: 502 }) }
+  const m = body.manual
+  if (m && Number.isFinite(Number(m.views)) && Number.isFinite(Number(m.likes))) {
+    // Manuelle Eingabe (z. B. wenn TikTok die automatische Abfrage sperrt)
+    const full = await resolveUrl(url)
+    const o = await oembed(full)
+    st = { platform: /instagram\.com/i.test(full) ? 'instagram' : 'tiktok', author: o.author || full.match(/@([^/?#]+)/)?.[1] || '', caption: o.caption, cover: o.cover,
+      views: Number(m.views), likes: Number(m.likes), comments: Number(m.comments) || 0, shares: Number(m.shares) || 0, post_datum: m.post_datum || null }
+  } else {
+    try { st = await fetchStats(req, token, url) } catch (e: any) { return NextResponse.json({ error: e.message, manual_possible: true }, { status: 502 }) }
+  }
 
   let creatorId: string | null = body.creator_id || null
   if (!creatorId && st.author) {
@@ -63,7 +86,7 @@ export async function POST(req: NextRequest) {
     const hit = (cs || []).find((c: any) => norm(c.ig) === a || norm(c.tt) === a)
     if (hit) creatorId = hit.id
   }
-  if (!creatorId) return NextResponse.json({ error: `Creator nicht erkannt${st.author ? ' (@' + st.author + ')' : ''}. Bitte oben den Creator auswählen.`, author: st.author || null }, { status: 422 })
+  if (!creatorId) return NextResponse.json({ error: `Creator nicht erkannt${st.author ? ' (@' + st.author + ')' : ''}. Bitte oben den Creator auswählen.`, author: st.author || null, manual_possible: true }, { status: 422 })
 
   const { data: row, error } = await supabase.from('creator_videos').insert([{
     user_id: user.id, creator_id: creatorId, url, platform: st.platform, author: st.author || null, caption: st.caption || null,
