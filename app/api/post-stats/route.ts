@@ -20,21 +20,11 @@ function igShortcode(link: string): string | null {
   return null
 }
 
-// Kurzlinks (vm.tiktok.com, vt.tiktok.com, tiktok.com/t/, instagram.com/share/) in den echten Link aufloesen
-async function resolveShort(link: string): Promise<string> {
-  if (!/^https?:\/\/(vm\.|vt\.)tiktok\.com\/|tiktok\.com\/t\/|instagram\.com\/share\//i.test(link)) return link
-  try {
-    const r = await fetch(link, { redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36' } })
-    return r.url || link
-  } catch { return link }
-}
-
 export async function GET(req: NextRequest) {
   const token = req.headers.get('authorization')?.replace('Bearer ', '')
   if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const { searchParams } = new URL(req.url)
-  let link = (searchParams.get('link') || '').trim()
-  if (link) link = await resolveShort(link)
+  const link = (searchParams.get('link') || '').trim()
   if (!link) return NextResponse.json({ error: 'kein Link' }, { status: 400 })
 
   const isIG = /instagram\.com/i.test(link)
@@ -61,8 +51,7 @@ export async function GET(req: NextRequest) {
         shares: Number(it.reshare_count || 0),
         caption: it.caption?.text || '',
         post_datum: datum,
-        author: it.user?.username || '',
-        cover: it.image_versions2?.candidates?.[0]?.url || it.thumbnail_url || it.display_url || ''
+        author: it.user?.username || ''
       })
     } catch (e: any) {
       return NextResponse.json({ error: e.message }, { status: 500 })
@@ -74,39 +63,11 @@ export async function GET(req: NextRequest) {
     const id = ttVideoId(link)
     if (!id) return NextResponse.json({ error: 'Video-ID nicht erkannt. Format: tiktok.com/@user/video/123...' }, { status: 400 })
     try {
-      // Die TikTok-API liefert manchmal eine leere Antwort: bis zu 4 Versuche
-      let j: any = null, status = 0, snippet = ''
-      for (let i = 0; i < 4 && !j?.itemInfo?.itemStruct; i++) {
-        if (i) await new Promise(res => setTimeout(res, 1200))
-        const r = await fetch(`https://${TT_HOST}/api/post/detail?videoId=${encodeURIComponent(id)}`, { headers: TT_H })
-        status = r.status
-        const txt = await r.text()
-        snippet = txt.slice(0, 200)
-        try { j = txt ? JSON.parse(txt) : null } catch { j = null }
-      }
-      let item = j?.itemInfo?.itemStruct
-      // Ausweichweg: Video in den letzten Posts des Accounts suchen (Handle steht im Link)
-      if (!item) {
-        const h = link.match(/tiktok\.com\/@([^/?#]+)/i)?.[1]
-        if (h) {
-          try {
-            const ir = await fetch(`https://${TT_HOST}/api/user/info?uniqueId=${encodeURIComponent(h)}`, { headers: TT_H })
-            const ij: any = JSON.parse((await ir.text()) || 'null')
-            const secUid = ij?.userInfo?.user?.secUid
-            let cursor = '0'
-            for (let page = 0; secUid && !item && page < 4; page++) {
-              const pr = await fetch(`https://${TT_HOST}/api/user/posts?secUid=${encodeURIComponent(secUid)}&count=35&cursor=${cursor}`, { headers: TT_H })
-              const pj: any = JSON.parse((await pr.text()) || 'null')
-              const list = pj?.data?.itemList || pj?.itemList || []
-              item = list.find((v: any) => String(v.id) === id)
-              const hasMore = pj?.data?.hasMore ?? pj?.hasMore
-              cursor = String(pj?.data?.cursor ?? pj?.cursor ?? '')
-              if (!list.length || !hasMore || !cursor) break
-            }
-          } catch {}
-        }
-      }
-      if (!item) return NextResponse.json({ error: status && status !== 200 ? `TikTok API Fehler ${status}` : 'TikTok liefert zu diesem Video gerade keine Daten (leere Antwort). Bitte gleich nochmal versuchen. [Antwort ' + status + ': ' + (snippet || 'leer') + ']' }, { status: 502 })
+      const r = await fetch(`https://${TT_HOST}/api/post/detail?videoId=${encodeURIComponent(id)}`, { headers: TT_H })
+      if (!r.ok) return NextResponse.json({ error: `TikTok API Fehler ${r.status}` }, { status: 502 })
+      const j = await r.json()
+      const item = j?.itemInfo?.itemStruct
+      if (!item) return NextResponse.json({ error: 'Keine Daten zum Video gefunden' }, { status: 404 })
       const s = item.stats || {}
       const ts = Number(item.createTime || 0)
       const datum = ts > 0 ? new Date(ts * 1000).toISOString().slice(0, 10) : ''
@@ -118,8 +79,7 @@ export async function GET(req: NextRequest) {
         shares: Number(s.shareCount || 0),
         caption: item.desc || '',
         post_datum: datum,
-        author: item.author?.uniqueId || '',
-        cover: item.video?.originCover || item.video?.cover || item.video?.dynamicCover || ''
+        author: item.author?.uniqueId || ''
       })
     } catch (e: any) {
       return NextResponse.json({ error: e.message }, { status: 500 })

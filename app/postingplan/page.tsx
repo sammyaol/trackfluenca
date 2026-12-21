@@ -341,7 +341,7 @@ export default function Postingplan() {
   const ohneDatum = shown.filter(p => !p.geplant_am)
 
   return (
-    <div className="app-shell flex min-h-screen bg-surface-0">
+    <div className="flex min-h-screen bg-surface-0">
       <Sidebar />
       <main className="flex-1 md:ml-60 min-h-screen">
         <div className="glass-top px-8 py-5 flex items-center justify-between sticky top-0 z-20">
