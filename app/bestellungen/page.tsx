@@ -14,6 +14,16 @@ export default function Bestellungen() {
   const [filter, setFilter] = useState('Alle')
   const [tracking, setTracking] = useState<Record<string, any>>({})
   const [trackingLoading, setTrackingLoading] = useState<string|null>(null)
+  const [syncing, setSyncing] = useState(false)
+  const [syncInfo, setSyncInfo] = useState('')
+  const [pkCreator, setPkCreator] = useState('')
+  const [pkQ, setPkQ] = useState('')
+  const [pkRes, setPkRes] = useState<any[]>([])
+  const [pkItems, setPkItems] = useState<{ sku: string; qty: number; title: string; variant: string; image?: string }[]>([])
+  const [pkAddr, setPkAddr] = useState({ firstName: '', lastName: '', address1: '', address2: '', zip: '', city: '', countryCode: 'DE' })
+  const [pkEmail, setPkEmail] = useState('')
+  const [pkNote, setPkNote] = useState('')
+  const [pkErr, setPkErr] = useState('')
   
   async function trackShipment(b: any) {
     if (!b.tracking_nummer) return
@@ -44,7 +54,53 @@ export default function Bestellungen() {
   const sb = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
   const getToken = async () => (await sb.auth.getSession()).data.session?.access_token
 
-  useEffect(() => { load() }, [])
+  useEffect(() => { load().then(() => syncPackstation(true)); const t = setInterval(() => syncPackstation(true), 5 * 60 * 1000); return () => clearInterval(t) }, [])
+
+  // Artikelsuche in der Packstation (nur lesen)
+  useEffect(() => {
+    const q = pkQ.trim()
+    if (!showAdd || q.length < 2) { setPkRes([]); return }
+    const t = setTimeout(async () => {
+      const token = await getToken()
+      const r = await fetch('/api/packstation/search?q=' + encodeURIComponent(q), { headers: { authorization: 'Bearer ' + token } }).then(r => r.json()).catch(() => ({}))
+      setPkRes(Array.isArray(r.items) ? r.items : [])
+    }, 300)
+    return () => clearTimeout(t)
+  }, [pkQ, showAdd])
+
+  // Status + Sendungsnummer aus der Packstation holen (nur lesen), danach DHL-Status der Sendungen
+  async function syncPackstation(silent = false) {
+    if (syncing) return
+    setSyncing(true)
+    try {
+      const token = await getToken()
+      if (!token) return
+      const r = await fetch('/api/packstation/sync', { method: 'POST', headers: { authorization: 'Bearer ' + token } }).then(r => r.json())
+      if (r.error) { if (!silent) setSyncInfo('Packstation: ' + r.error) }
+      else {
+        setSyncInfo(r.checked ? `Packstation abgefragt (${r.checked} Pakete)` : 'Keine übertragenen Pakete')
+        if (r.updated) await load()
+      }
+    } catch (e: any) { if (!silent) setSyncInfo('Packstation nicht erreichbar') }
+    finally { setSyncing(false) }
+  }
+
+  async function savePaket() {
+    if (saving) return
+    setPkErr('')
+    if (!pkCreator) return setPkErr('Bitte einen Creator wählen.')
+    if (!pkItems.length) return setPkErr('Bitte mindestens einen Artikel wählen.')
+    setSaving(true)
+    const token = await getToken()
+    const res = await fetch('/api/bestellungen/paket', { method: 'POST', headers: { 'Content-Type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify({ creator_id: pkCreator, items: pkItems, address: pkAddr, email: pkEmail, note: pkNote }) })
+    const j = await res.json().catch(() => ({}))
+    setSaving(false)
+    if (!res.ok) return setPkErr(j.error || 'Konnte nicht angelegt werden')
+    setShowAdd(false); setPkCreator(''); setPkQ(''); setPkRes([]); setPkItems([]); setPkEmail(''); setPkNote('')
+    setPkAddr({ firstName: '', lastName: '', address1: '', address2: '', zip: '', city: '', countryCode: 'DE' })
+    setSyncInfo(`Paket ${j.packstation_name || ''} in die Packstation übertragen`)
+    load()
+  }
   
   async function load() {
     setLoading(true)
@@ -182,13 +238,17 @@ export default function Bestellungen() {
         <div className="flex items-center justify-between mb-6">
           <div>
             <h1 className="text-2xl font-bold text-ink-1">Bestellungen</h1>
+            {syncInfo && <p className="text-ink-4 text-xs mt-1">{syncInfo}</p>}
             <p className="text-ink-3 text-sm mt-1">{stats.total} Creator · {stats.nichtVersendet} offen · {stats.versendet} unterwegs · {stats.angekommen} zugestellt</p>
           </div>
           <div className="flex gap-2">
+            <button onClick={() => syncPackstation(false).then(() => trackAll())} disabled={syncing} className="px-3 py-1.5 rounded-apple-sm border border-hairline text-ink-1 text-xs hover:bg-white/[0.04] transition-colors font-medium flex items-center gap-2">
+              <span>{syncing ? '…' : '⇄'}</span> Packstation abfragen
+            </button>
             <button onClick={trackAll} className="px-3 py-1.5 rounded-apple-sm border border-hairline text-ink-1 text-xs hover:bg-white/[0.04] transition-colors font-medium flex items-center gap-2">
               <span>↻</span> Tracking aktualisieren
             </button>
-            <button onClick={() => setShowAdd(true)} className="px-3 py-1.5 rounded-apple-sm bg-accent text-ink-1 text-xs hover:bg-accent-hover shadow-[0_6px_20px_-4px_rgba(10,132,255,0.55)] transition-colors font-medium">+ Neue Bestellung</button>
+            <button onClick={() => setShowAdd(true)} className="px-3 py-1.5 rounded-apple-sm bg-accent text-ink-1 text-xs hover:bg-accent-hover shadow-[0_6px_20px_-4px_rgba(10,132,255,0.55)] transition-colors font-medium">+ Neues Paket</button>
           </div>
         </div>
 
@@ -246,6 +306,7 @@ export default function Bestellungen() {
                       </td>
                       <td className="px-5 py-3">
                         <input defaultValue={b.produkt || ''} placeholder="—" onBlur={e => e.target.value !== (b.produkt||'') && updateField(b.id, 'produkt', e.target.value)} className="bg-transparent text-ink-1 text-sm w-full focus:outline-none focus:bg-white/[0.04] rounded px-1"/>
+                        {b.packstation_name && <div className="text-[10px] text-ink-4 px-1 mt-0.5">Packstation {b.packstation_name} · {({offen:'wartet aufs Packen',in_arbeit:'wird gepackt',problem:'Problem',versendet:'versendet',manuell:'manuell',entfallen:'entfallen'} as any)[b.packstation_status] || b.packstation_status}</div>}
                       </td>
                       <td className="px-5 py-3">
                         <input defaultValue={b.tracking_nummer || ''} placeholder="—" onBlur={e => e.target.value !== (b.tracking_nummer||'') && updateField(b.id, 'tracking_nummer', e.target.value)} className="bg-transparent text-ink-2 text-xs font-mono w-full focus:outline-none focus:bg-white/[0.04] rounded px-1"/>
@@ -288,46 +349,64 @@ export default function Bestellungen() {
         )}
 
         {showAdd && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setShowAdd(false)}>
-            <div onClick={e => e.stopPropagation()} className="bg-surface-0 border border-hairline rounded-apple-lg p-6 w-full max-w-md space-y-3">
-              <h2 className="text-ink-1 font-semibold">Neue Bestellung</h2>
+          <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 backdrop-blur-sm overflow-y-auto py-8" onClick={() => setShowAdd(false)}>
+            <div onClick={e => e.stopPropagation()} className="bg-surface-0 border border-hairline rounded-apple-lg p-6 w-full max-w-xl space-y-3">
+              <h2 className="text-ink-1 font-semibold">Neues Paket für einen Creator</h2>
+              <p className="text-ink-4 text-xs">Wird als manuelles Paket (Grund „Influencer“) in die Packstation übertragen. Nur innerhalb der EU, der Empfänger bekommt keine Versandmail.</p>
               <div>
                 <label className="text-ink-4 text-xs block mb-1">Creator</label>
-                <select value={form.creator_id} onChange={e => setForm({...form, creator_id: e.target.value})} className="w-full bg-surface-0 border border-hairline rounded-apple-sm px-2 py-2 text-ink-1 text-sm">
+                <select value={pkCreator} onChange={e => {
+                  setPkCreator(e.target.value)
+                  const c = creators.find(c => c.id === e.target.value)
+                  if (c && !pkAddr.firstName && !pkAddr.address1 && c.name) { const parts = String(c.name).trim().split(/\s+/); setPkAddr(a => ({ ...a, firstName: parts[0] || '', lastName: parts.slice(1).join(' ') })) }
+                }} className="w-full bg-surface-0 border border-hairline rounded-apple-sm px-2 py-2 text-ink-1 text-sm">
                   <option value="">— wählen —</option>
-                  {creators.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  {creators.map(c => <option key={c.id} value={c.id}>{c.name}{(c.ig || c.tt) ? ' · ' + (String(c.ig || c.tt).startsWith('@') ? (c.ig || c.tt) : '@' + (c.ig || c.tt)) : ''}</option>)}
                 </select>
               </div>
               <div>
-                <label className="text-ink-4 text-xs block mb-1">Produkt</label>
-                <input value={form.produkt} onChange={e => setForm({...form, produkt: e.target.value})} className="w-full bg-surface-0 border border-hairline rounded-apple-sm px-2 py-2 text-ink-1 text-sm" placeholder="z.B. Halskette Gold"/>
+                <label className="text-ink-4 text-xs block mb-1">Artikel suchen</label>
+                <input value={pkQ} onChange={e => setPkQ(e.target.value)} placeholder="z. B. Tennis Bracelet gold" className="w-full bg-surface-0 border border-hairline rounded-apple-sm px-2 py-2 text-ink-1 text-sm"/>
+                {pkRes.length > 0 && (
+                  <div className="mt-2 max-h-52 overflow-y-auto border border-hairline-soft rounded-apple-sm divide-y divide-hairline-soft">
+                    {pkRes.map(p => (
+                      <button key={p.sku} type="button" onClick={() => { setPkItems(it => it.some(x => x.sku === p.sku) ? it.map(x => x.sku === p.sku ? { ...x, qty: x.qty + 1 } : x) : [...it, { sku: p.sku, qty: 1, title: p.title, variant: p.variant || '', image: p.image }]); setPkQ(''); setPkRes([]) }} className="w-full flex items-center gap-3 px-2 py-1.5 text-left hover:bg-white/[0.04]">
+                        {p.image ? <img src={p.image} alt="" className="w-9 h-9 rounded object-cover"/> : <span className="w-9 h-9 rounded bg-white/[0.06]"/>}
+                        <span className="flex-1 min-w-0"><span className="block text-ink-1 text-sm truncate">{p.title}</span><span className="block text-ink-4 text-[11px] truncate">{p.variant || p.sku} · Bestand {p.stock ?? 0}</span></span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-              <div>
-                <label className="text-ink-4 text-xs block mb-1">Tracking-Nummer</label>
-                <input value={form.tracking_nummer} onChange={e => setForm({...form, tracking_nummer: e.target.value})} className="w-full bg-surface-0 border border-hairline rounded-apple-sm px-2 py-2 text-ink-1 text-sm font-mono"/>
-              </div>
+              {pkItems.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-ink-4 text-xs">Im Paket</div>
+                  {pkItems.map(x => (
+                    <div key={x.sku} className="flex items-center gap-3 border border-hairline-soft rounded-apple-sm px-2 py-1.5">
+                      {x.image ? <img src={x.image} alt="" className="w-9 h-9 rounded object-cover"/> : <span className="w-9 h-9 rounded bg-white/[0.06]"/>}
+                      <span className="flex-1 min-w-0"><span className="block text-ink-1 text-sm truncate">{x.title}</span><span className="block text-ink-4 text-[11px] truncate">{x.variant || x.sku}</span></span>
+                      <input type="number" min={1} max={100} value={x.qty} onChange={e => setPkItems(it => it.map(y => y.sku === x.sku ? { ...y, qty: Math.max(1, parseInt(e.target.value, 10) || 1) } : y))} className="w-14 bg-surface-0 border border-hairline rounded-apple-sm px-2 py-1 text-ink-1 text-sm"/>
+                      <button type="button" onClick={() => setPkItems(it => it.filter(y => y.sku !== x.sku))} className="text-ink-4 hover:text-red-400 px-1">×</button>
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-ink-4 text-xs block mb-1">Versandt am</label>
-                  <input type="date" value={form.versandt_am} onChange={e => setForm({...form, versandt_am: e.target.value})} className="w-full bg-surface-0 border border-hairline rounded-apple-sm px-2 py-2 text-ink-1 text-sm"/>
-                </div>
-                <div>
-                  <label className="text-ink-4 text-xs block mb-1">Status</label>
-                  <select value={form.status} onChange={e => setForm({...form, status: e.target.value})} className="w-full bg-surface-0 border border-hairline rounded-apple-sm px-2 py-2 text-ink-1 text-sm">
-                    <option>Nicht versendet</option>
-                    <option>Versendet</option>
-                    <option>Angekommen</option>
-                  </select>
-                </div>
+                <input value={pkAddr.firstName} onChange={e => setPkAddr({ ...pkAddr, firstName: e.target.value })} placeholder="Vorname" className="bg-surface-0 border border-hairline rounded-apple-sm px-2 py-2 text-ink-1 text-sm"/>
+                <input value={pkAddr.lastName} onChange={e => setPkAddr({ ...pkAddr, lastName: e.target.value })} placeholder="Nachname" className="bg-surface-0 border border-hairline rounded-apple-sm px-2 py-2 text-ink-1 text-sm"/>
+                <input value={pkAddr.address1} onChange={e => setPkAddr({ ...pkAddr, address1: e.target.value })} placeholder="Straße und Hausnr." className="bg-surface-0 border border-hairline rounded-apple-sm px-2 py-2 text-ink-1 text-sm"/>
+                <input value={pkAddr.address2} onChange={e => setPkAddr({ ...pkAddr, address2: e.target.value })} placeholder="Adresszusatz (optional)" className="bg-surface-0 border border-hairline rounded-apple-sm px-2 py-2 text-ink-1 text-sm"/>
+                <input value={pkAddr.zip} onChange={e => setPkAddr({ ...pkAddr, zip: e.target.value })} placeholder="PLZ" className="bg-surface-0 border border-hairline rounded-apple-sm px-2 py-2 text-ink-1 text-sm"/>
+                <input value={pkAddr.city} onChange={e => setPkAddr({ ...pkAddr, city: e.target.value })} placeholder="Ort" className="bg-surface-0 border border-hairline rounded-apple-sm px-2 py-2 text-ink-1 text-sm"/>
+                <input value={pkAddr.countryCode} maxLength={2} onChange={e => setPkAddr({ ...pkAddr, countryCode: e.target.value.toUpperCase() })} placeholder="Land (DE, AT …)" className="bg-surface-0 border border-hairline rounded-apple-sm px-2 py-2 text-ink-1 text-sm"/>
+                <input type="email" value={pkEmail} onChange={e => setPkEmail(e.target.value)} placeholder="E-Mail (optional)" className="bg-surface-0 border border-hairline rounded-apple-sm px-2 py-2 text-ink-1 text-sm"/>
               </div>
-              <div>
-                <label className="text-ink-4 text-xs block mb-1">Notizen</label>
-                <textarea value={form.notizen} onChange={e => setForm({...form, notizen: e.target.value})} rows={2} className="w-full bg-surface-0 border border-hairline rounded-apple-sm px-2 py-2 text-ink-1 text-sm resize-none"/>
-              </div>
-              <div className="flex gap-2 pt-2">
-                <button onClick={save} disabled={!form.creator_id || saving} className={`flex-1 py-2.5 rounded-apple-sm text-sm font-medium flex items-center justify-center gap-2 ${form.creator_id && !saving ? 'bg-accent text-ink-1 hover:bg-accent-hover shadow-[0_6px_20px_-4px_rgba(10,132,255,0.55)]' : 'bg-white/[0.05] text-ink-4 cursor-not-allowed'}`}>
+              <textarea value={pkNote} onChange={e => setPkNote(e.target.value)} rows={2} placeholder="Pack-Hinweis, z. B. Karte beilegen" className="w-full bg-surface-0 border border-hairline rounded-apple-sm px-2 py-2 text-ink-1 text-sm resize-none"/>
+              {pkErr && <div className="text-red-400 text-xs">{pkErr}</div>}
+              <div className="flex gap-2 pt-1">
+                <button onClick={savePaket} disabled={saving} className={`flex-1 py-2.5 rounded-apple-sm text-sm font-medium flex items-center justify-center gap-2 ${!saving ? 'bg-accent text-ink-1 hover:bg-accent-hover' : 'bg-white/[0.05] text-ink-4 cursor-not-allowed'}`}>
                   {saving && <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin"/>}
-                  {saving ? 'Speichert...' : 'Speichern'}
+                  {saving ? 'Überträgt…' : 'Paket anlegen'}
                 </button>
                 <button onClick={() => setShowAdd(false)} className="px-4 py-2.5 rounded-apple-sm border border-hairline text-ink-2 text-sm">Abbrechen</button>
               </div>
