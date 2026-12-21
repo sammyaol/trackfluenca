@@ -97,7 +97,7 @@ export default function Kampagnen() {
   const avgRoas = roasArr.length ? roasArr.reduce((s, k) => s + (k.roas || 0), 0) / roasArr.length : 0
 
   return (
-    <div className="app-shell flex min-h-screen bg-surface-0">
+    <div className="flex min-h-screen bg-surface-0">
       <Sidebar />
       <main className="flex-1 md:ml-60 min-h-screen">
         <div className="border-b border-hairline-soft px-8 py-4 flex items-center justify-between bg-surface-0/80 backdrop-blur sticky top-0 z-20">
